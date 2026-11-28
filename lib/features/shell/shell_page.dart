@@ -7,7 +7,7 @@ import '../../core/ui/glass/app_glass_page.dart';
 import '../update/update_gate.dart';
 import 'glass_nav_bar.dart';
 
-/// 两 tab 外壳：StatefulShellRoute 保留分支栈，并按设置切换 Dock 材质。
+/// StatefulShellRoute 保留各分支栈，底栏按用户设置切换材质。
 class ShellPage extends StatefulWidget {
   const ShellPage({required this.navigationShell, super.key});
 
@@ -45,9 +45,9 @@ class _ShellPageState extends State<ShellPage> {
     return AnimatedBuilder(
       animation: router.routerDelegate,
       builder: (context, _) {
-        final hideDock = _hidesDock(
-          router.routerDelegate.currentConfiguration.uri.path,
-        );
+        final path = router.routerDelegate.currentConfiguration.uri.path;
+        final hideDock = _hidesDock(path) ||
+            (path == '/pixiv' && MediaQuery.viewInsetsOf(context).bottom > 0);
 
         if (context.isLiquidGlass) {
           return GlassScaffold(

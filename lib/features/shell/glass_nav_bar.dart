@@ -9,7 +9,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_glass_theme.dart';
 import '../../core/theme/app_typography.dart';
 
-/// 默认 Metal 胶囊 Dock（两档：首页 / 我的；下载与历史收进「我的」）。
+/// Metal 胶囊底栏。目的地列表也用于 Liquid Glass 底栏。
 class GlassNavBar extends StatelessWidget {
   const GlassNavBar({
     required this.currentIndex,
@@ -23,6 +23,7 @@ class GlassNavBar extends StatelessWidget {
   static const List<({String icon, String label})> items =
       <({String icon, String label})>[
     (icon: AppIcons.home, label: '首页'),
+    (icon: AppIcons.bookOpen, label: 'Pixiv'),
     (icon: AppIcons.user, label: '我的'),
   ];
 
@@ -148,41 +149,53 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final color = selected ? scheme.primary : scheme.onSurfaceVariant;
-    return Center(
+    return Semantics(
+      label: label,
+      selected: selected,
+      button: true,
+      onTap: onTap,
+      excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.elasticOut,
-          padding: EdgeInsets.symmetric(
-            horizontal: selected ? 16 : 12,
-            vertical: 8,
-          ),
-          decoration: BoxDecoration(
-            color: selected
-                ? scheme.primary.withValues(alpha: 0.14)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(AppColors.radiusPill),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              IconTheme(
-                data: IconThemeData(color: color),
-                child: SvgIcon(icon, size: 22),
+        child: SizedBox.expand(
+          child: Center(
+            child: AnimatedContainer(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              curve: Curves.elasticOut,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: selected
+                    ? scheme.primary.withValues(alpha: 0.14)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(AppColors.radiusPill),
               ),
-              if (selected) ...<Widget>[
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: AppTypography.caption.copyWith(
-                    color: color,
-                    fontWeight: FontWeight.w600,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  IconTheme(
+                    data: IconThemeData(color: color),
+                    child: SvgIcon(icon, size: 22),
                   ),
-                ),
-              ],
-            ],
+                  if (selected) ...<Widget>[
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.caption.copyWith(
+                          color: color,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
       ),

@@ -47,15 +47,15 @@ void main() {
     await clearTestBoxes();
   });
 
-  test('Dock 只有两档：首页 / 我的', () {
-    expect(GlassNavBar.items.length, 2);
+  test('Dock 三档：首页 / Pixiv / 我的', () {
+    expect(GlassNavBar.items.length, 3);
     expect(
       GlassNavBar.items.map((item) => item.label).toList(),
-      <String>['首页', '我的'],
+      <String>['首页', 'Pixiv', '我的'],
     );
   });
 
-  testWidgets('Dock 两档切换 + 「我的」二级菜单进入下载与历史', (tester) async {
+  testWidgets('Dock 三档切换 + 「我的」二级菜单进入下载与历史', (tester) async {
     final prefs = await testPreferences();
     await tester.pumpWidget(
       ProviderScope(
@@ -77,7 +77,11 @@ void main() {
     expect(find.byType(GlassNavBar), findsOneWidget);
     final barRect = tester.getRect(find.byType(GlassNavBar));
 
-    // 第二档：我的（两项均分，右半区即「我的」）
+    await tester.tapAt(barRect.center);
+    await _pumpFrames(tester);
+    expect(find.byTooltip('搜索或打开作品'), findsOneWidget);
+
+    // 第三档：我的。
     await tester
         .tapAt(Offset(barRect.left + barRect.width * 0.75, barRect.center.dy));
     await _pumpFrames(tester);
@@ -219,17 +223,19 @@ void main() {
       of: find.byType(MinePage),
       matching: find.byType(Scrollable),
     );
+    final liquidOption = find.text(AppInterfaceStyle.liquidGlass.label);
+    final metalOption = find.text(AppInterfaceStyle.metal.label);
     await tester.scrollUntilVisible(
-      find.text('LiquidGlass'),
+      liquidOption,
       240,
       scrollable: mineScrollable.first,
     );
-    expect(find.text('Metal'), findsOneWidget);
-    await tester.ensureVisible(find.text('LiquidGlass'));
+    expect(metalOption, findsOneWidget);
+    await Scrollable.ensureVisible(tester.element(liquidOption), alignment: .4);
     await tester.pump();
     final priorScroll = tester.state<ScrollableState>(mineScrollable.first);
     final priorOffset = priorScroll.position.pixels;
-    await tester.tap(find.text('LiquidGlass'));
+    await tester.tap(liquidOption);
     await _pumpFrames(tester, frames: 12);
 
     expect(find.byType(LiquidGlassNavBar), findsOneWidget);
@@ -246,13 +252,13 @@ void main() {
     );
     expect(priorScroll.position.pixels, closeTo(priorOffset, 1));
     await tester.scrollUntilVisible(
-      find.text('Metal'),
+      metalOption,
       240,
       scrollable: liquidScrollable.first,
     );
-    await tester.ensureVisible(find.text('Metal'));
+    await Scrollable.ensureVisible(tester.element(metalOption), alignment: .4);
     await tester.pump();
-    await tester.tap(find.text('Metal'));
+    await tester.tap(metalOption);
     await _pumpFrames(tester, frames: 12);
 
     expect(find.byType(GlassNavBar), findsOneWidget);

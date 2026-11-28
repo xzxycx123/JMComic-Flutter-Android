@@ -15,6 +15,7 @@ import '../../data/repositories/album_repository.dart';
 import '../../data/repositories/catalog_repository.dart';
 import '../../data/repositories/download_repository.dart';
 import '../../data/repositories/home_repository.dart';
+import '../../data/repositories/pixiv_repository.dart';
 import '../../data/repositories/search_repository.dart';
 import '../../data/repositories/session_repository.dart';
 import '../../data/repositories/update_repository.dart';
@@ -25,6 +26,7 @@ import '../../data/sources/jm_endpoint_resolver.dart';
 import '../../data/sources/jm_host_probe.dart';
 import '../../data/sources/jm_html_scraper.dart';
 import '../../data/sources/pdf_reader_channel.dart';
+import '../../data/sources/pixiv_api_client.dart';
 import '../../data/models/user_session.dart';
 import '../../features/download/engine/notification_service.dart';
 import '../../features/download/engine/pdf_sink.dart';
@@ -178,6 +180,19 @@ final FutureProvider<SearchRepository> searchRepositoryProvider =
     api: api,
     history: ref.watch(searchHistoryStoreProvider),
   );
+});
+
+final Provider<PixivRepository> pixivRepositoryProvider =
+    Provider<PixivRepository>((ref) {
+  final dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 20),
+      headers: {'User-Agent': '${AppConfig.appName}/${AppConfig.appVersion}'},
+    ),
+  );
+  ref.onDispose(dio.close);
+  return PixivRepository(PixivApiClient(dio));
 });
 
 final FutureProvider<AlbumRepository> albumRepositoryProvider =

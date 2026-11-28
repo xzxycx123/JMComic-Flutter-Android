@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -13,6 +14,8 @@ import '../../features/mine/mine_page.dart';
 import '../../features/mine/read_history_page.dart';
 import '../../features/mine/settings_page.dart';
 import '../../features/pdf/pdf_viewer_page.dart';
+import '../../features/pixiv/pixiv_page.dart';
+import '../../features/pixiv/pixiv_reader_page.dart';
 import '../../features/reader/reader_mode.dart';
 import '../../features/reader/reader_page.dart';
 import '../../features/search/search_page.dart';
@@ -20,11 +23,13 @@ import '../../features/search/search_providers.dart' as search;
 import '../../features/shell/shell_page.dart';
 import 'app_exit_guard.dart';
 
-/// 全局路由表：两 tab 壳（首页 / 我的）+ 顶层详情 / 搜索 / 阅读器 / 下载 / 历史。
+/// 全局路由表：三个常驻分支及覆盖底栏的详情、搜索和阅读页面。
 ///
 /// 下载与历史不再是 dock 的一档，改从「我的」的二级菜单进入（push 到顶层，返回即回我的）。
 final Provider<GoRouter> goRouterProvider = Provider<GoRouter>((ref) {
+  final rootNavigatorKey = GlobalKey<NavigatorState>();
   final router = GoRouter(
+    navigatorKey: rootNavigatorKey,
     initialLocation: '/',
     routes: <RouteBase>[
       StatefulShellRoute.indexedStack(
@@ -37,6 +42,23 @@ final Provider<GoRouter> goRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/',
                 builder: (context, state) => const HomePage(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: '/pixiv',
+                builder: (context, state) => const PixivPage(),
+                routes: <RouteBase>[
+                  GoRoute(
+                    path: 'artwork/:id',
+                    parentNavigatorKey: rootNavigatorKey,
+                    builder: (context, state) => PixivReaderPage(
+                      id: state.pathParameters['id'] ?? '',
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
