@@ -442,21 +442,25 @@ class JmApiClient implements JmApi {
       if (lastError != null && DateTime.now().isAfter(deadline)) break;
       final sw = Stopwatch()..start();
       try {
-        final response = await _dio.get<String>(
-          'https://$host/chapter_view_template',
-          queryParameters: query,
-          options: Options(
-            responseType: ResponseType.plain,
-            receiveTimeout: JmConstants.requestAttemptTimeout,
-            sendTimeout: JmConstants.requestAttemptTimeout,
-            headers: <String, dynamic>{
-              'User-Agent': JmConstants.userAgent,
-              'token': JmCrypto.buildToken(
-                ts,
-                secret: JmConstants.scrambleTokenSecret,
-              ),
-              'tokenparam': '$ts,${_store.appVersion}',
-            },
+        final response = await withDioDeadline(
+          _remainingBudget(deadline, attemptTimeout),
+          (token) => _dio.get<String>(
+            'https://$host/chapter_view_template',
+            cancelToken: token,
+            queryParameters: query,
+            options: Options(
+              responseType: ResponseType.plain,
+              receiveTimeout: JmConstants.requestAttemptTimeout,
+              sendTimeout: JmConstants.requestAttemptTimeout,
+              headers: <String, dynamic>{
+                'User-Agent': JmConstants.userAgent,
+                'token': JmCrypto.buildToken(
+                  ts,
+                  secret: JmConstants.scrambleTokenSecret,
+                ),
+                'tokenparam': '$ts,${_store.appVersion}',
+              },
+            ),
           ),
         );
         final html = response.data ?? '';
@@ -483,14 +487,15 @@ class JmApiClient implements JmApi {
           JmHostKind.api,
           ok: false,
           latencyMs: sw.elapsedMilliseconds,
-          status: 'error',
+          status: _statusOf(error),
         );
         Log.w('scramble 线路 $host 失败：$error');
       }
     }
     throw JmApiException(
-      '获取章节阈值失败：${lastError ?? "所有 API 线路均不可用"}',
+      '获取章节阈值失败：${lastError == null ? "所有 API 线路均不可用" : _describe(lastError)}',
       network: true,
+      cause: lastError,
     );
   }
 
@@ -740,18 +745,23 @@ class JmApiClient implements JmApi {
       if (lastError != null && DateTime.now().isAfter(deadline)) break;
       final sw = Stopwatch()..start();
       try {
-        final response = await _dio.get<List<int>>(
-          'https://$host/media/photos/$photoId/$filename',
-          options: Options(
-            responseType: ResponseType.bytes,
-            receiveTimeout: const Duration(seconds: 25),
-            sendTimeout: const Duration(seconds: 25),
-            headers: <String, dynamic>{
-              'User-Agent': JmConstants.userAgent,
-              'Accept': JmConstants.imageAccept,
-              'X-Requested-With': JmConstants.requestedWith,
-              'Referer': 'https://$apiHost/',
-            },
+        const imageAttemptTimeout = Duration(seconds: 25);
+        final response = await withDioDeadline(
+          _remainingBudget(deadline, imageAttemptTimeout),
+          (token) => _dio.get<List<int>>(
+            'https://$host/media/photos/$photoId/$filename',
+            cancelToken: token,
+            options: Options(
+              responseType: ResponseType.bytes,
+              receiveTimeout: imageAttemptTimeout,
+              sendTimeout: imageAttemptTimeout,
+              headers: <String, dynamic>{
+                'User-Agent': JmConstants.userAgent,
+                'Accept': JmConstants.imageAccept,
+                'X-Requested-With': JmConstants.requestedWith,
+                'Referer': 'https://$apiHost/',
+              },
+            ),
           ),
         );
         final contentType =
@@ -780,14 +790,15 @@ class JmApiClient implements JmApi {
           JmHostKind.image,
           ok: false,
           latencyMs: sw.elapsedMilliseconds,
-          status: 'error',
+          status: _statusOf(error),
         );
         Log.w('图床 $host 失败：$error');
       }
     }
     throw JmApiException(
-      '图片 $filename 下载失败：${lastError ?? "所有图床线路均不可用"}',
+      '图片 $filename 下载失败：${lastError == null ? "所有图床线路均不可用" : _describe(lastError)}',
       network: true,
+      cause: lastError,
     );
   }
 
@@ -829,6 +840,7 @@ class JmApiClient implements JmApi {
           form: form,
           allowEmptyData: allowEmptyData,
           strictErrorMsg: strictErrorMsg,
+          budget: _remainingBudget(deadline, attemptTimeout),
         );
         await _store.markApiHostWorking(host);
         await _store.recordHealth(
@@ -904,12 +916,10 @@ class JmApiClient implements JmApi {
   }
 
   static String _statusOf(Object error) {
+    if (error is TimeoutException) return 'timeout';
     if (error is DioException) {
+      if (error.isTimeout) return 'timeout';
       return switch (error.type) {
-        DioExceptionType.connectionTimeout ||
-        DioExceptionType.sendTimeout ||
-        DioExceptionType.receiveTimeout =>
-          'timeout',
         DioExceptionType.badCertificate => 'tls_error',
         DioExceptionType.badResponse =>
           'http_${error.response?.statusCode ?? 0}',
@@ -918,6 +928,8 @@ class JmApiClient implements JmApi {
       };
     }
     if (error is JmApiException) {
+      final cause = error.cause;
+      if (cause is DioException) return _statusOf(cause);
       // 把「通了但用不了」的原因带到健康表，设置页能直接看出是协议问题还是网络问题。
       final message = error.message;
       if (message.contains('非 JSON')) return 'not_json';
@@ -938,25 +950,30 @@ class JmApiClient implements JmApi {
     Map<String, String>? form,
     bool allowEmptyData = false,
     bool strictErrorMsg = false,
+    Duration? budget,
   }) async {
     final ts = _timestamp();
     final Response<String> response;
     try {
-      response = await _dio.request<String>(
-        'https://$host$path',
-        data: form == null ? null : FormData.fromMap(form),
-        queryParameters: query,
-        options: Options(
-          method: method,
-          responseType: ResponseType.plain,
-          receiveTimeout: attemptTimeout,
-          sendTimeout: attemptTimeout,
-          headers: <String, dynamic>{
-            'User-Agent': JmConstants.userAgent,
-            // 不手动设 Accept-Encoding：交给 HttpClient 自动 gzip。
-            'token': JmCrypto.buildToken(ts, secret: tokenSecret),
-            'tokenparam': '$ts,${_store.appVersion}',
-          },
+      response = await withDioDeadline(
+        budget ?? attemptTimeout,
+        (token) => _dio.request<String>(
+          'https://$host$path',
+          cancelToken: token,
+          data: form == null ? null : FormData.fromMap(form),
+          queryParameters: query,
+          options: Options(
+            method: method,
+            responseType: ResponseType.plain,
+            receiveTimeout: attemptTimeout,
+            sendTimeout: attemptTimeout,
+            headers: <String, dynamic>{
+              'User-Agent': JmConstants.userAgent,
+              // 不手动设 Accept-Encoding：交给 HttpClient 自动 gzip。
+              'token': JmCrypto.buildToken(ts, secret: tokenSecret),
+              'tokenparam': '$ts,${_store.appVersion}',
+            },
+          ),
         ),
       );
     } on DioException catch (error) {
@@ -1039,9 +1056,16 @@ class JmApiClient implements JmApi {
   String _timestamp() =>
       timestampProvider?.call() ??
       (DateTime.now().millisecondsSinceEpoch ~/ 1000).toString();
+  static Duration _remainingBudget(DateTime deadline, Duration attempt) {
+    final remaining = deadline.difference(DateTime.now());
+    return remaining < attempt ? remaining : attempt;
+  }
+
   static String _describe(Object? error) {
     if (error == null) return '未知网络错误';
+    if (error is TimeoutException) return '连接超时，请稍后重试';
     if (error is DioException) {
+      if (error.isTimeout) return '连接超时，请稍后重试';
       final type = error.type.name;
       final message = error.message ?? error.error?.toString() ?? '';
       return message.isEmpty ? type : '$type: $message';

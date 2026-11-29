@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../icons/app_icons.dart';
 import '../theme/app_colors.dart';
@@ -34,6 +35,7 @@ class AppToast {
     VoidCallback? onAction,
     String? icon,
     Duration duration = const Duration(milliseconds: 1600),
+    bool useGlassToast = false,
   }) {
     final overlay =
         Overlay.maybeOf(context, rootOverlay: true) ?? Overlay.maybeOf(context);
@@ -51,6 +53,7 @@ class AppToast {
         key: key,
         message: message,
         icon: icon,
+        useGlassToast: useGlassToast,
         actionLabel: hasAction ? actionLabel : null,
         onAction: !hasAction
             ? null
@@ -108,12 +111,14 @@ class _ToastBubble extends StatefulWidget {
     this.icon,
     this.actionLabel,
     this.onAction,
+    required this.useGlassToast,
   });
 
   final String message;
   final String? icon;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final bool useGlassToast;
 
   @override
   State<_ToastBubble> createState() => _ToastBubbleState();
@@ -185,6 +190,19 @@ class _ToastBubbleState extends State<_ToastBubble>
   Widget _buildGlass(BuildContext context) {
     final tokens = AppGlassTheme.of(context);
     final action = widget.actionLabel;
+    if (widget.useGlassToast) {
+      return GlassToast(
+        message: widget.message,
+        type: GlassToastType.info,
+        icon: SvgIcon(widget.icon ?? AppIcons.alert, size: 18),
+        dismissible: false,
+        settings: tokens.overlay,
+        quality: AppGlassTheme.overlayQuality,
+        action: action == null || widget.onAction == null
+            ? null
+            : GlassToastAction(label: action, onPressed: widget.onAction!),
+      );
+    }
     return AppSurface(
       kind: AppSurfaceKind.overlay,
       borderRadius: BorderRadius.circular(AppColors.radiusPill),

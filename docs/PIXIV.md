@@ -1,0 +1,48 @@
+# Pixiv v0.5.1
+
+Pixiv 继续沿用主分支默认显示的入口。设置页可关闭入口，关闭后底栏隐藏 Pixiv，深链回落首页。输入框接受数字 ID、关键词、Pixiv 官方作品链接和 Viewer 的四种作品链接。榜单从真实数据生成热门标签，双列网格继续展示榜单其余作品。
+
+## 资料线路
+
+| 模式 | 取数顺序 |
+| --- | --- |
+| 自动优选 | 自定义 HTTPS 基址（已配置时）、Cocomi HibiAPI、PxveAPI、Pixiv 官网。配置 `JM_PROXY` 时先尝试官网 |
+| 国内直连镜像 | 自定义 HTTPS HibiAPI 基址、Cocomi、PxveAPI |
+| 国际 - Pixiv 官网 | `www.pixiv.net` 的公开 AJAX 接口与 `ranking.php` |
+| 国际 - pixiv.pictures | Viewer 配套的 PxveAPI |
+
+资料与图片各自选线和冷却。传输或格式失败的资料线路冷却 45 秒。作品被限制、缺少必要分级或属于动图时直接显示对应提示。官网榜单缺少 `xRestrict` 和 `sl`，先筛掉屏蔽或敏感条目，再分批核对候选作品详情。App API 检查 `x_restrict == 0`、`sanity_level == 2`、公开性和标签。自定义基址沿用同样的校验。两条线路都只使用公开请求，共用 Dio 工厂的 HTTP/1.1、代理和取消支持。
+
+2026-11-29 在本任务的 Windows 出口使用 curl，禁用 curl 代理，实际取得以下响应。结果记录该出口的连通性。
+
+| 接口 | 响应与耗时 |
+| --- | --- |
+| `api.cocomi.eu.org/api/pixiv` | 搜索返回 30 条。全年龄样本详情 HTTP 200，1,298 ms，日榜 HTTP 200，1,426 ms |
+| `api.pxve.cc/api/pixiv` | 搜索返回 30 条。全年龄样本详情 HTTP 200，1,308 ms，日榜 HTTP 200，1,672 ms |
+| `www.pixiv.net` | 公开详情和日榜 HTTP 200，约 1,370–1,400 ms |
+
+两条网关的画师作品接口也返回了作品列表。官网画师入口取公开精选作品，HibiAPI 兼容服务支持翻页。新线路依据维护者公开的接口与路径接入。 [HibiAPI 实现](https://github.com/mixmoe/HibiAPI/blob/main/hibiapi/api/pixiv/api.py) · [PxveAPI 维护者文档](https://github.com/asadahimeka/pxve-api) · [Pixiv 作品分级](https://www.pixiv.help/hc/en-us/articles/39125149371289-What-are-work-ratings)
+
+## 图片与缓存
+
+在同一出口测试中，`pixiv.pictures` 主域的原路径、`/pximg/…` 和按作品 ID 拼出的短链都返回 HTTP 200 与 HTML。Viewer 的实际图片线路使用 `https://api.pxve.cc/pximg` 加官方 CDN 的原路径。样本请求返回 HTTP 301，完整响应落在 `https://i.pixiv.re` 的同一路径，最终为 HTTP 200、`image/jpeg`、27,443 字节，约 2,197 ms。
+
+逐个移除请求头时，移除 `Origin: https://pixiv.pictures` 返回 HTTP 403。单独移除 `User-Agent`、`Referer` 或 `Accept` 仍返回 JPEG。客户端保留这四个请求头，每次跳转只接受已知 HTTPS 节点上的同一张图。品牌主域保留为作品链接入口。 [Pixiv Viewer 代理配置](https://github.com/asadahimeka/pixiv-viewer/blob/master/.env.example) · [Viewer 作品路径](https://github.com/asadahimeka/pixiv-viewer/blob/master/src/router/routes.js)
+
+| 备用图床 | 样本响应与耗时 |
+| --- | --- |
+| `i.pximg.net` | JPEG，1,966 ms |
+| `i.pixiv.nl` | JPEG，6,338 ms |
+| `i.pixiv.re` | JPEG，6,915 ms |
+| `pixiv.nl` | JPEG，3,053 ms |
+| `pixiv.cat` | JPEG，3,030 ms |
+
+`i.pixiv.nl` 和 `i.pixiv.re` 使用官方原路径。按 ID 的节点使用 `/{id}.jpg` 取首图，其余图片使用 `/{id}-{从 1 开始的页号}.jpg`。HTML、非支持的 MIME 类型、空响应、超时和 HTTP 错误会让该图床冷却 30 秒。设置页测速显示耗时与错误原因，点选可用结果可保存首选节点。 [Pixiv.cat 后端](https://github.com/pixiv-cat/pixivcat-backend)
+
+详情页优先显示缩略图，清晰图解码后淡入。图片缓存上限为内存 24 MiB、磁盘 128 MiB，可从 Pixiv 设置清理。长按作品卡片可以进入详情、探索作者或标签、复制链接和保存首图。原图保存把原始字节和相应的 MIME 类型交给现有保存通道。
+
+## 动效
+
+从 `b21f420` 选择性合入翻页外观、图片线路和大图浏览器。原气泡锚点按照固定高度贴在设置行底部，可能落在触发行外。沿用 `d45edd8` 的行内锚点、提前高度测量和收回时的勾选状态，压短去雾渐变，并在减少动态效果时关闭渐变。测试覆盖窄屏大字号、连续形变、长按松手和返回关闭气泡。Metal 使用实色菜单。
+
+Liquid Glass 路由使用 `GlassPageTransitionsBuilder`，Metal 使用 `FadeForwardsPageTransitionsBuilder`。图片翻页的连续圆角、位移、缩放和暗角受阅读设置与系统减少动态效果控制。关闭时，按钮切页和完成滑动手势都直接跳到目标页。

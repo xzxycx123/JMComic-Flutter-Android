@@ -31,8 +31,8 @@ class JmComicApp extends ConsumerWidget {
       child: MaterialApp.router(
         title: AppConfig.appName,
         debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
+        theme: AppTheme.light(interfaceStyle: interfaceStyle),
+        darkTheme: AppTheme.dark(interfaceStyle: interfaceStyle),
         themeMode: themeMode,
         routerConfig: router,
         builder: (context, child) => InterfaceStyleScope(

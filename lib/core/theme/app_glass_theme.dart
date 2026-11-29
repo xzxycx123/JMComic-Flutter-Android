@@ -11,6 +11,11 @@ class AppGlassTheme {
   static const scrollQuality = GlassQuality.standard;
   static const controlQuality = GlassQuality.standard;
   static const overlayQuality = GlassQuality.premium;
+  static const popoverMorphSpeed = MorphSpeed.fast;
+  static const popoverBlurRamp = Duration(milliseconds: 200);
+  static const popoverBlurCurve = Curves.easeOutCubic;
+  static const popoverStretch = .18;
+  static const popoverInteractionScale = 1.0;
 
   /// Dock（`GlassTabBar`）指示器的官方标定值：抬起的指示器透镜用 premium
   /// 档才有真实折射与色散，pinch / 外扩 / glow 决定「放大 + 果冻」的手感。
@@ -37,10 +42,22 @@ class AppGlassTheme {
       .ios27Indicator
       .copyWith(chromaticAberration: dockIndicatorDispersion);
 
+  static LiquidGlassSettings inlineTabTrack(BuildContext context) =>
+      LiquidGlassSettings.ios27(context).copyWith(
+        lensModel: GlassLensModel.paraxial,
+        refractiveIndex: 1.24,
+        thickness: 32,
+        blur: 3,
+        frost: 14,
+        rimShade: 1,
+        rimLight: 1,
+      );
+
   factory AppGlassTheme.of(BuildContext context, {bool reader = false}) =>
       AppGlassTheme._(
         reader ? AppColors.darkScheme : Theme.of(context).colorScheme,
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+        GlassAccessibilityData.of(context).reduceMotion ||
+            (MediaQuery.maybeDisableAnimationsOf(context) ?? false),
       );
 
   final ColorScheme scheme;

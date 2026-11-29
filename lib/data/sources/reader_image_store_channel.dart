@@ -12,10 +12,38 @@ class ReaderImageStoreChannel {
     required String name,
     required String directory,
     required Uint8List bytes,
+  }) =>
+      _save('savePng', name: name, directory: directory, bytes: bytes);
+
+  Future<({String name, String path})> saveOriginal({
+    required String name,
+    required String directory,
+    required Uint8List bytes,
+    required String mimeType,
+  }) =>
+      _save(
+        'saveOriginal',
+        name: name,
+        directory: directory,
+        bytes: bytes,
+        mimeType: mimeType,
+      );
+
+  Future<({String name, String path})> _save(
+    String method, {
+    required String name,
+    required String directory,
+    required Uint8List bytes,
+    String? mimeType,
   }) async {
     final saved = await _channel.invokeMapMethod<String, String>(
-      'savePng',
-      <String, Object>{'name': name, 'directory': directory, 'bytes': bytes},
+      method,
+      <String, Object>{
+        'name': name,
+        'directory': directory,
+        'bytes': bytes,
+        if (mimeType != null) 'mimeType': mimeType,
+      },
     );
     final savedName = saved?['name'];
     final savedPath = saved?['path'];

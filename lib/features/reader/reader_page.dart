@@ -126,7 +126,7 @@ class ReaderPageError extends StatelessWidget {
   });
 
   final String message;
-  final VoidCallback onRetry;
+  final VoidCallback? onRetry;
   final VoidCallback onExit;
   final VoidCallback? onOpenExternally;
 
@@ -170,13 +170,14 @@ class ReaderPageError extends StatelessWidget {
                         color: AppColors.readerInk.withValues(alpha: 0.7),
                       ),
                     ),
-                    const SizedBox(height: 18),
-                    // 药丸形（全圆角）主按钮，和 LiquidGlass 一侧的胶囊一致。
-                    AppButton(
-                      onPressed: onRetry,
-                      cornerRadius: AppColors.radiusPill,
-                      child: const Text('重试'),
-                    ),
+                    if (onRetry != null) ...[
+                      const SizedBox(height: 18),
+                      AppButton(
+                        onPressed: onRetry,
+                        cornerRadius: AppColors.radiusPill,
+                        child: const Text('重试'),
+                      ),
+                    ],
                     if (onOpenExternally != null) ...[
                       const SizedBox(height: 10),
                       AppButton.text(
@@ -206,6 +207,7 @@ class ReaderView extends ConsumerStatefulWidget {
     this.onlineData,
     this.loadPage,
     this.onProgress,
+    this.animateHudSeek = true,
     super.key,
   }) : assert((onlineData != null) != (loadPage != null));
 
@@ -217,6 +219,7 @@ class ReaderView extends ConsumerStatefulWidget {
   final ReaderData? onlineData;
   final Future<Uint8List?> Function(int page)? loadPage;
   final Future<void> Function(int page)? onProgress;
+  final bool animateHudSeek;
 
   @override
   ConsumerState<ReaderView> createState() => _ReaderViewState();
@@ -226,6 +229,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     with SingleTickerProviderStateMixin {
   late final PageController _pageController;
   late final ScrollController _scrollController;
+  Future<void>? _pageTurn;
   late final AnimationController _bounceController = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 200),
@@ -330,7 +334,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       },
     );
     _bounceController.addListener(() {
-      final value = math.sin(_bounceController.value * math.pi) * 8;
+      final progress = _bounceController.value;
+      final value = progress >= 1 ? 0.0 : math.sin(progress * math.pi) * 8;
       setState(() => _bounceOffset = value);
     });
     // HUD 一进来就是可见的，所以系统状态栏也要可见（edgeToEdge）：
@@ -407,13 +412,23 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   }
 
   // ---------------------------------------------------------------- 翻页
-  /// [animate] 为 null 时按设置里的「翻页动画」开关决定：关掉就是瞬切。
-  void _goToPage(int page, {bool? animate, bool bounceAtEdge = true}) {
-    final target = page.clamp(1, _pageCount).toInt();
+  bool get _animatePageTurn => PageTurnView.shouldAnimate(
+        context,
+        ref.read(settingsProvider).pageTurnAnimation,
+      );
+
+  void _bounceAtEdge() {
+    if (_animatePageTurn) _bounceController.forward(from: 0);
+    HapticFeedback.lightImpact();
+  }
+
+  void _goToPage(int page, {int? lastPage, bool animate = true}) {
+    if (_exiting) return;
+    final last = lastPage ?? _pageCount;
+    final target = page.clamp(1, last).toInt();
     if (target == _page) {
-      if (bounceAtEdge && (target <= 1 || target >= _pageCount)) {
-        _bounceController.forward(from: 0);
-        HapticFeedback.lightImpact();
+      if (animate && (target <= 1 || target >= last)) {
+        _bounceAtEdge();
       }
       return;
     }
@@ -426,15 +441,23 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     unawaited(_persistProgress(throttle: true));
     _restartHudTimer();
 
-    final smooth = animate ?? ref.read(settingsProvider).pageTurnAnimation;
     if (_mode == ReaderMode.paged) {
-      if (smooth) {
-        _pageController.animateToPage(
+      if (!_pageController.hasClients) return;
+      if (animate && _animatePageTurn) {
+        final turn = _pageController.animateToPage(
           target - 1,
-          duration: const Duration(milliseconds: 240),
-          curve: Curves.easeOutCubic,
+          duration: PageTurnView.turnDuration(context),
+          curve: PageTurnView.turnCurve(context),
+        );
+        _pageTurn = turn;
+        unawaited(
+          turn.then((_) {
+            if (!mounted || !identical(_pageTurn, turn)) return;
+            _pageTurn = null;
+          }),
         );
       } else {
+        _pageTurn = null;
         _pageController.jumpToPage(target - 1);
       }
     } else if (_scrollController.hasClients) {
@@ -463,27 +486,23 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   }
 
   void _commitHudSeek(int page) {
-    final glass = context.isLiquidGlass;
     if (_dragPage != null) setState(() => _dragPage = null);
-    _goToPage(page, animate: glass ? false : null, bounceAtEdge: !glass);
+    _goToPage(page, lastPage: _total, animate: widget.animateHudSeek);
   }
 
-  void _previousPage() {
-    if (_page <= 1) {
-      _bounceController.forward(from: 0);
-      HapticFeedback.lightImpact();
-      return;
-    }
-    _goToPage(_page - 1);
-  }
+  void _previousPage() => _goToPage(_page - 1);
 
-  void _nextPage() {
-    if (_page >= _pageCount) {
-      _bounceController.forward(from: 0);
-      HapticFeedback.lightImpact();
-      return;
-    }
-    _goToPage(_page + 1);
+  void _nextPage() => _goToPage(_page + 1);
+
+  void _onPagedChanged(int page) {
+    // Programmatic seeks can cross several pages before reaching the target.
+    if (_exiting || _pageTurn != null || page == _page) return;
+    setState(() {
+      _page = page;
+      _dragPage = null;
+    });
+    _loader.setFocus(math.min(page, _total));
+    unawaited(_persistProgress(throttle: true));
   }
 
   /// 竖读「翻一屏」：按视口高度整屏移动，到边界回弹。
@@ -502,8 +521,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         .clamp(position.minScrollExtent, position.maxScrollExtent)
         .toDouble();
     if ((target - position.pixels).abs() < .5) {
-      _bounceController.forward(from: 0);
-      HapticFeedback.lightImpact();
+      _bounceAtEdge();
       return;
     }
     _scrollController.jumpTo(target);
@@ -592,6 +610,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   }
 
   void _toggleMode() {
+    _pageTurn = null;
     final next = _mode.toggled;
     final contentPage = math.min(_page, _total);
     final ratio = _total <= 1 ? 0.0 : (contentPage - 1) / (_total - 1);
@@ -625,10 +644,15 @@ class _ReaderViewState extends ConsumerState<ReaderView>
   /// [_recorder] 内部的队列保证，这里只关心弹栈）。
   Future<void> _exit() async {
     if (_exiting) return;
-    _exiting = true;
+    final route = ModalRoute.of(context);
+    setState(() => _exiting = true);
     await _persistProgress();
     await _recorder?.flush();
     if (!mounted) return;
+    if (route != null && !route.isCurrent) {
+      setState(() => _exiting = false);
+      return;
+    }
     widget.onExit();
   }
 
@@ -696,7 +720,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
           onTap: () => Navigator.of(sheetContext).pop('mode'),
         ),
         // 翻页动画开关：和「我的 - 翻页动画」同一个设置项，改了立刻生效
-        //（[_goToPage] 里 `animate == null` 时就按它决定瞬切还是滑动）。
+        //（[_goToPage] 每次翻页读取当前设置）。
         _MoreMenuRow(
           icon: const SvgIcon(AppIcons.pageMode, size: 20),
           title: '翻页动画',
@@ -793,8 +817,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
             onTap: _toggleMode,
           ),
           // 翻页动画开关：与「我的 - 翻页动画」同一设置项。开关行不是 GlassMenuItem
-          //（见 [_PageTurnGlassRow]），点开关只切设置，气泡不会顺带收起。
-          _PageTurnGlassRow(
+          //（见 [ReaderPageTurnGlassRow]），点开关只切设置，气泡不会顺带收起。
+            ReaderPageTurnGlassRow(
             icon: iconOf(AppIcons.pageMode),
             titleStyle: titleStyle,
             onTap: _togglePageTurnAnimation,
@@ -1155,10 +1179,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     }
 
     return PopScope(
-      // 返回键统一由阅读器决定：玻璃「更多」菜单开着先收菜单，否则落盘后再弹栈。
-      // `canPop: false` 让每次返回都进 [_onPopInvokedWithResult]，由那里按菜单/
-      // 退出闸门的真实状态决定去向（app 的 pageTransitions 是 FadeForwards，
-      // 没有交互式侧滑返回路径，因此不会丢手势）。
+      // Keep the route guarded while progress is being persisted. The reader
+      // handles its leading-edge gesture and uses the same exit path as the HUD.
       canPop: false,
       // 真实弹栈（`didPop == true`，例如路由被外部替换）时同步取快照入队并 flush；
       // 不依赖 HUD 退出按钮（dispose 还会再兜一次）。
@@ -1179,47 +1201,55 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         // 先落盘再弹栈（和 HUD 退出按钮同一条路径，带重入闸门）。
         unawaited(_exit());
       },
-      child: Stack(
-        children: <Widget>[
-          Positioned.fill(
-            child: Transform.translate(
-              offset: Offset(_bounceOffset, 0),
-              child: _buildReaderBody(),
+      child: IgnorePointer(
+        ignoring: _exiting,
+        child: Stack(
+          children: <Widget>[
+            Positioned.fill(
+              child: Transform.translate(
+                offset: Offset(_bounceOffset, 0),
+                child: _buildReaderBody(),
+              ),
             ),
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: ReaderHud(
-              title: widget.title,
-              // 拖动进度条时显示预览页，松手才真正翻页。
-              page: math.min(_dragPage ?? _page, _total),
-              total: _total,
-              mode: _mode,
-              visible: _hudVisible,
-              // 翻页方式 / 选择节点 / 下载当页图片都收进这个「更多」按钮。
-              // 玻璃皮肤用 GlassPullDownButton（三级 submenu），Metal 仍是 AppSheet。
-              onMore: context.isLiquidGlass
-                  ? null
-                  : () => unawaited(_openMoreMenu()),
-              glassMoreBuilder: context.isLiquidGlass ? _glassMoreButton : null,
-              onExit: () => unawaited(_exit()),
-              onToggleMode: _toggleMode,
-              onJump: _commitHudSeek,
-              onSliderCancel: () {
-                if (_dragPage != null) setState(() => _dragPage = null);
-              },
-              onSliderChanged: (value) {
-                setState(() {
-                  _dragPage = clampReaderPage(value.round(), _total);
-                });
-                _restartHudTimer();
-              },
+            if (context.isLiquidGlass &&
+                !_locked &&
+                ModalRoute.canPopOf(context) == true)
+              AppBackEdge(onBack: () => unawaited(_exit())),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: ReaderHud(
+                title: widget.title,
+                // 拖动进度条时显示预览页，松手才真正翻页。
+                page: math.min(_dragPage ?? _page, _total),
+                total: _total,
+                mode: _mode,
+                visible: _hudVisible,
+                // 翻页方式 / 选择节点 / 下载当页图片都收进这个「更多」按钮。
+                // 玻璃皮肤用 GlassPullDownButton（三级 submenu），Metal 仍是 AppSheet。
+                onMore: context.isLiquidGlass
+                    ? null
+                    : () => unawaited(_openMoreMenu()),
+                glassMoreBuilder:
+                    context.isLiquidGlass ? _glassMoreButton : null,
+                onExit: () => unawaited(_exit()),
+                onToggleMode: _toggleMode,
+                onJump: _commitHudSeek,
+                onSliderCancel: () {
+                  if (_dragPage != null) setState(() => _dragPage = null);
+                },
+                onSliderChanged: (value) {
+                  setState(() {
+                    _dragPage = clampReaderPage(value.round(), _total);
+                  });
+                  _restartHudTimer();
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1233,21 +1263,31 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         onPrevious: _previousPage,
         onNext: _nextPage,
         onToggleHud: _toggleHud,
-        child: PageTurnView(
-          controller: _pageController,
-          total: _pageCount,
-          // 缩放中把横向拖动让给图片平移，否则会一边放大一边翻页。
-          physics: _locked ? const NeverScrollableScrollPhysics() : null,
-          onPageChanged: (page) {
-            if (page == _page) return;
-            setState(() {
-              _page = page;
-              _dragPage = null;
-            });
-            _loader.setFocus(math.min(page, _total));
-            unawaited(_persistProgress(throttle: true));
+        child: NotificationListener<ScrollStartNotification>(
+          onNotification: (notification) {
+            // Holding a page during a tap also interrupts animateToPage. Only
+            // a real drag takes control of the current page from a seek.
+            final metrics = notification.metrics;
+            if (notification.depth == 0 &&
+                notification.dragDetails != null &&
+                metrics is PageMetrics) {
+              _pageTurn = null;
+              final page = metrics.page;
+              if (page != null) _onPagedChanged(page.round() + 1);
+            }
+            return false;
           },
-          itemBuilder: _pagedItem,
+          child: PageTurnView(
+            controller: _pageController,
+            total: _pageCount,
+            // 缩放中把横向拖动让给图片平移，否则会一边放大一边翻页。
+            physics: _locked ? const NeverScrollableScrollPhysics() : null,
+            animate: ref.watch(
+              settingsProvider.select((s) => s.pageTurnAnimation),
+            ),
+            onPageChanged: _onPagedChanged,
+            itemBuilder: _pagedItem,
+          ),
         ),
       );
     }
@@ -1280,7 +1320,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
             // 双指按下 / 放大中锁住纵向滚动；单指仍是正常滚动。
             physics: _locked ? const NeverScrollableScrollPhysics() : null,
             onPageChanged: (page) {
-              if (page == _page) return;
+              if (_exiting || page == _page) return;
               setState(() {
                 _page = page;
                 _dragPage = null;
@@ -1740,8 +1780,9 @@ class _MoreMenuRow extends StatelessWidget {
 /// 先切开关再收起气泡，极端情况下开关与整行还会各触发一次（净结果不变）。
 /// 非 `GlassMenuItem` 的自定义行不参与激活，所以开关自己吃掉点击、气泡保持打开，
 /// 点整行（开关以外的地方）也能切。
-class _PageTurnGlassRow extends StatelessWidget implements PreferredSizeWidget {
-  const _PageTurnGlassRow({
+class ReaderPageTurnGlassRow extends StatelessWidget implements PreferredSizeWidget {
+  const ReaderPageTurnGlassRow({
+    super.key,
     required this.icon,
     required this.titleStyle,
     required this.onTap,

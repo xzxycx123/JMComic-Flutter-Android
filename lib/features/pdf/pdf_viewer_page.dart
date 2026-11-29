@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/di/providers.dart';
+import '../../core/theme/interface_style_scope.dart';
 import '../../core/utils/logger.dart';
 import '../../data/local/progress_store.dart';
 import '../../data/local/settings_store.dart';
@@ -147,6 +148,8 @@ class _PdfViewerPageState extends ConsumerState<PdfViewerPage> {
         loadPage: (page) => _reader.render(uri, page - 1, renderWidth),
         onProgress: _saveProgress,
         onExit: _exit,
+        // PDF renders the selected page on release from the glass slider.
+        animateHudSeek: !context.isLiquidGlass,
       ),
     );
   }

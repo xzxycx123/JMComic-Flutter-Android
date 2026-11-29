@@ -212,35 +212,19 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     await auth?.forgetPassword();
   }
 
-  Widget _rememberTile(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+  Widget _rememberTile() {
     final value = _rememberPassword;
-    final title = Text(
-      '记住密码（cookie 失效时自动重登）',
-      style: AppTypography.body.copyWith(color: scheme.onSurface),
-    );
-    final subtitle = Text(
-      '账号密码存进系统密钥库（Android Keystore），退出 App 也不会掉登录。',
-      style: AppTypography.micro.copyWith(color: scheme.onSurfaceVariant),
-    );
+    const label = '记住密码（cookie 失效时自动重登）';
     final onChanged = _busy ? null : _setRememberPassword;
-    if (!context.isLiquidGlass) {
-      return SwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
+    return AppSettingsTile(
+      title: label,
+      value: '账号密码存进系统密钥库（Android Keystore），退出 App 也不会掉登录。',
+      valueMaxLines: null,
+      onTap: onChanged == null ? null : () => onChanged(!value),
+      trailing: AppSwitch.adaptive(
         value: value,
         onChanged: onChanged,
-        title: title,
-        subtitle: subtitle,
-      );
-    }
-    return AppSurface(
-      kind: AppSurfaceKind.controlGroup,
-      child: AppListTile(
-        title: title,
-        subtitle: subtitle,
-        enabled: !_busy,
-        trailing: AppSwitch.adaptive(value: value, onChanged: onChanged),
-        onTap: onChanged == null ? null : () => onChanged(!value),
+        semanticLabel: label,
       ),
     );
   }
@@ -310,7 +294,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             onSubmitted: (_) => _submit(),
           ),
           const SizedBox(height: 8),
-          _rememberTile(context),
+          _rememberTile(),
           const SizedBox(height: 14),
           AppButton(
             onPressed: _busy ? null : _submit,

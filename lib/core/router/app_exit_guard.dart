@@ -32,14 +32,16 @@ class _AppExitGuardState extends State<AppExitGuard> {
       return widget.child;
     }
 
-    final wouldExit = ModalRoute.canPopOf(context) == false &&
-        ModalRoute.isCurrentOf(context) == true;
-    if (!wouldExit) _confirmationTimer?.cancel();
+    final route = ModalRoute.of(context);
+    final isRoot = ModalRoute.canPopOf(context) == false;
+    if (!isRoot || ModalRoute.isCurrentOf(context) != true) {
+      _confirmationTimer?.cancel();
+    }
 
     return PopScope<Object?>(
-      canPop: !wouldExit,
+      canPop: !isRoot,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop || !wouldExit) return;
+        if (didPop || !isRoot || route?.isCurrent != true) return;
 
         if (_confirmationTimer?.isActive ?? false) {
           _confirmationTimer?.cancel();

@@ -44,6 +44,7 @@ class ReaderTapZones extends StatelessWidget {
     super.key,
     this.onDoubleTap,
     this.enabled = true,
+    this.respectChildTaps = false,
   });
 
   final Widget child;
@@ -52,9 +53,28 @@ class ReaderTapZones extends StatelessWidget {
   final VoidCallback onToggleHud;
   final VoidCallback? onDoubleTap;
   final bool enabled;
+  final bool respectChildTaps;
 
   @override
   Widget build(BuildContext context) {
+    if (respectChildTaps) {
+      return LayoutBuilder(
+        builder: (context, constraints) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: !enabled
+              ? null
+              : (details) => switch (readerTapZoneAt(
+                    details.localPosition.dx,
+                    constraints.maxWidth,
+                  )) {
+                    ReaderTapZone.previous => onPrevious(),
+                    ReaderTapZone.hud => onToggleHud(),
+                    ReaderTapZone.next => onNext(),
+                  },
+          child: child,
+        ),
+      );
+    }
     final zones = Row(
       children: <Widget>[
         Expanded(

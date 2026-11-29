@@ -41,7 +41,13 @@ class _AppGlassPageState extends State<AppGlassPage> {
     if (context.isLiquidGlass) {
       final hasBottomBar = widget.bottomNavigationBar != null;
       if (!widget.showBackground && widget.appBar == null && !hasBottomBar) {
-        return Material(type: MaterialType.transparency, child: body);
+        return Material(
+          type: widget.backgroundColor == null
+              ? MaterialType.transparency
+              : MaterialType.canvas,
+          color: widget.backgroundColor,
+          child: body,
+        );
       }
       return GlassScaffold(
         body: Material(type: MaterialType.transparency, child: body),
@@ -51,9 +57,10 @@ class _AppGlassPageState extends State<AppGlassPage> {
             : null,
         bottomBarHeight: hasBottomBar ? 68 : null,
         background: widget.showBackground ? const AppGlassBackground() : null,
-        backgroundColor: widget.showBackground
-            ? Theme.of(context).colorScheme.surface
-            : Colors.transparent,
+        backgroundColor: widget.backgroundColor ??
+            (widget.showBackground
+                ? Theme.of(context).colorScheme.surface
+                : Colors.transparent),
         enableBackgroundSampling: false,
         statusBarStyle: GlassStatusBarStyle.auto,
         resizeToAvoidBottomInset: widget.resizeToAvoidBottomInset,
@@ -80,6 +87,46 @@ class AppGlassBackground extends StatelessWidget {
         decoration:
             BoxDecoration(gradient: AppGlassTheme.of(context).background),
       );
+}
+
+/// Leading-edge back gesture for routes that handle their own back gesture.
+/// Place it above the page content in a [Stack].
+class AppBackEdge extends StatefulWidget {
+  const AppBackEdge({required this.onBack, super.key});
+
+  final VoidCallback onBack;
+
+  @override
+  State<AppBackEdge> createState() => _AppBackEdgeState();
+}
+
+class _AppBackEdgeState extends State<AppBackEdge> {
+  double _drag = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final direction = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
+    final width = MediaQuery.sizeOf(context).width;
+    return PositionedDirectional(
+      start: 0,
+      top: 0,
+      bottom: 0,
+      width: 20,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        excludeFromSemantics: true,
+        onHorizontalDragStart: (_) => _drag = 0,
+        onHorizontalDragUpdate: (details) =>
+            _drag += direction * details.delta.dx,
+        onHorizontalDragEnd: (details) {
+          final velocity = direction * (details.primaryVelocity ?? 0);
+          if (_drag >= width * .25 || (_drag >= 24 && velocity > 600)) {
+            widget.onBack();
+          }
+        },
+      ),
+    );
+  }
 }
 
 /// Standard secondary-page chrome. Retains the original Material bar geometry.

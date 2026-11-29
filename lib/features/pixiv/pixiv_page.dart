@@ -1,40 +1,83 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../core/icons/app_icons.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/ui/app_toast.dart';
 import '../../core/ui/glass/app_glass.dart';
+import '../../data/local/settings_store.dart';
 import '../../data/models/pixiv_artwork.dart';
 import 'pixiv_image.dart';
 import 'pixiv_input.dart';
 import 'pixiv_providers.dart';
+import 'pixiv_save.dart';
 
 class PixivPage extends ConsumerStatefulWidget {
-  const PixivPage({super.key});
+  const PixivPage({super.key, this.query, this.authorId});
+
+  final String? query;
+  final String? authorId;
+
+  static String searchLocation(String query, {String? authorId}) => Uri(
+        path: '/pixiv/search',
+        queryParameters: {'q': query, if (authorId != null) 'author': authorId},
+      ).toString();
 
   @override
   ConsumerState<PixivPage> createState() => _PixivPageState();
 }
 
 class _PixivPageState extends ConsumerState<PixivPage> {
-  final _input = TextEditingController();
+  static const _inputHint = '请输入有效的 Pixiv 作品链接或 ID';
+
+  late final _input = TextEditingController(text: widget.query);
   final _focus = FocusNode();
   final _results = ScrollController();
   bool _invalidInput = false;
-  PixivTopic _lastTopic = PixivTopic.landscape;
+  PixivRankPeriod _period = PixivRankPeriod.daily;
+  PixivArtworkType _type = PixivArtworkType.all;
+  List<String> _popularTags = const [];
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && ref.read(pixivSearchProvider).query.isEmpty) {
-        unawaited(ref.read(pixivSearchProvider.notifier).discover(_lastTopic));
+      if (!mounted) return;
+      if (widget.query != null) {
+        _applyLinkedQuery();
+      } else {
+        unawaited(ref.read(pixivSearchProvider.notifier).discover(_period));
       }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant PixivPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.query, oldWidget.authorId) !=
+        (widget.query, widget.authorId)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.query != null) _applyLinkedQuery();
+      });
+    }
+  }
+
+  void _applyLinkedQuery() {
+    final query = widget.query!;
+    final controller = ref.read(pixivSearchProvider.notifier);
+    _input.text = query;
+    if (_results.hasClients) _results.jumpTo(0);
+    if (widget.authorId case final id?) {
+      unawaited(controller.author(query, id));
+    } else {
+      unawaited(controller.submit(query));
+    }
   }
 
   @override
@@ -50,13 +93,13 @@ class _PixivPageState extends ConsumerState<PixivPage> {
     unawaited(context.push<void>('/pixiv/artwork/$id'));
   }
 
-  void _discover(PixivTopic topic) {
-    _lastTopic = topic;
+  void _discover(PixivRankPeriod period) {
+    _period = period;
     _focus.unfocus();
     _input.clear();
     if (_invalidInput) setState(() => _invalidInput = false);
     if (_results.hasClients) _results.jumpTo(0);
-    unawaited(ref.read(pixivSearchProvider.notifier).discover(topic));
+    unawaited(ref.read(pixivSearchProvider.notifier).discover(period));
   }
 
   void _submit(String text) {
@@ -69,86 +112,240 @@ class _PixivPageState extends ConsumerState<PixivPage> {
       _openArtwork(input.value);
       return;
     }
+    _searchFor(input.value);
+  }
+
+  void _searchFor(String text) => _openSearch(text);
+
+  void _searchAuthor(String name, String id) => _openSearch(name, authorId: id);
+
+  void _backToDiscovery() =>
+      context.canPop() ? context.pop() : context.go('/pixiv');
+
+  void _openSearch(String text, {String? authorId}) {
     _focus.unfocus();
-    if (_results.hasClients) _results.jumpTo(0);
-    unawaited(ref.read(pixivSearchProvider.notifier).submit(input.value));
+    if (widget.query == null) {
+      _input.clear();
+      if (_invalidInput) setState(() => _invalidInput = false);
+      unawaited(
+        context.push<void>(PixivPage.searchLocation(text, authorId: authorId)),
+      );
+      return;
+    }
+
+    if (widget.query == text && widget.authorId == authorId) {
+      _applyLinkedQuery();
+    } else {
+      context.replace(PixivPage.searchLocation(text, authorId: authorId));
+    }
+  }
+
+  Widget _rankPicker(BuildContext context, PixivRankPeriod period) {
+    if (!context.isLiquidGlass) {
+      return AppButton.text(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          textStyle: AppTypography.caption,
+        ),
+        onPressed: () async {
+          final selected = await AppSheet.show<PixivRankPeriod>(
+            context: context,
+            builder: (sheet) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final option in PixivRankPeriod.values)
+                  AppListTile(
+                    key: ValueKey(option),
+                    title: Text(option.label),
+                    onTap: () => Navigator.of(sheet).pop(option),
+                  ),
+              ],
+            ),
+          );
+          if (mounted && selected != null && selected != period) {
+            _discover(selected);
+          }
+        },
+        child: _RankLabel(period.label),
+      );
+    }
+    final theme = AppGlassTheme.of(context);
+    return GlassMenu(
+      triggerBuilder: (_, toggle) => GlassButton.custom(
+        label: period.label,
+        onTap: toggle,
+        height: 30,
+        shape: const LiquidRoundedSuperellipse(borderRadius: 15),
+        settings: theme.control(),
+        interactionScale: theme.reduceMotion ? 1 : .96,
+        stretch: theme.reduceMotion ? 0 : .16,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: _RankLabel(period.label),
+        ),
+      ),
+      menuAlignment: GlassMenuAlignment.topRight,
+      menuWidth: MediaQuery.textScalerOf(context).scale(152).clamp(152, 240),
+      menuBorderRadius: 24,
+      itemBorderRadius: 14,
+      menuPadding: const EdgeInsets.all(10),
+      menuSemanticLabel: '榜单周期',
+      quality: AppGlassTheme.overlayQuality,
+      settings: theme.overlay,
+      morphSpeed: theme.reduceMotion ? MorphSpeed.instant : MorphSpeed.normal,
+      enableContinuousSwipe: false,
+      items: [
+        for (final option in PixivRankPeriod.values)
+          GlassMenuItem(
+            key: ValueKey(option),
+            title: option.label,
+            semanticsSelected: option == period,
+            trailing: option == period
+                ? const SvgIcon(AppIcons.check, size: 18)
+                : null,
+            enablePressScale: !theme.reduceMotion,
+            onTap: () {
+              if (option != period) _discover(option);
+            },
+          ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(pixivSearchProvider);
+    final source = ref
+        .watch(settingsProvider.select((settings) => settings.pixivApiSource));
+    ref.listen(pixivSearchProvider, (_, next) {
+      if (next.period == null || next.items.isEmpty || next.loading) return;
+      final counts = <String, int>{};
+      for (final item in next.items) {
+        for (final tag in item.tags.toSet().where((tag) => tag.isNotEmpty)) {
+          counts.update(tag, (count) => count + 1, ifAbsent: () => 1);
+        }
+      }
+      final sorted = counts.keys.toList()
+        ..sort((a, b) => counts[b]!.compareTo(counts[a]!));
+      _popularTags = sorted.take(12).toList();
+    });
+    ref.listen(
+        settingsProvider.select((s) => (s.pixivApiSource, s.pixivMetadataBase)),
+        (_, __) {
+      final current = ref.read(pixivSearchProvider);
+      if (current.period case final period?) {
+        _discover(period);
+      } else if (widget.query != null) {
+        _applyLinkedQuery();
+      }
+    });
     final scheme = Theme.of(context).colorScheme;
-    return AppGlassPage(
-      showBackground: false,
-      body: SafeArea(
-        bottom: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Pixiv', style: AppTypography.displayTitle),
-                      const SizedBox(height: 12),
-                      TextFieldTapRegion(
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: AppSearchBar(
-                                controller: _input,
-                                focusNode: _focus,
-                                decoration: const InputDecoration(
-                                  hintText: '关键词、作品链接或 ID',
-                                ),
-                                textInputAction: TextInputAction.search,
-                                onSubmitted: _submit,
-                                onTapOutside: (_) => _focus.unfocus(),
-                                onChanged: (_) {
-                                  if (_invalidInput) {
-                                    setState(() => _invalidInput = false);
-                                  }
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            AppIconButton(
-                              icon: const SvgIcon(AppIcons.search, size: 20),
-                              tooltip: '搜索或打开作品',
-                              glassTransparent: true,
-                              onPressed: () => _submit(_input.text),
-                            ),
-                          ],
+    final inputError = Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Semantics(
+        liveRegion: true,
+        child: Text(
+          _inputHint,
+          style: AppTypography.caption.copyWith(color: scheme.error),
+        ),
+      ),
+    );
+    final content = SafeArea(
+      bottom: false,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const SvgIllustration(
+                          AppIcons.pixiv,
+                          width: 26,
+                          height: 26,
                         ),
-                      ),
-                      if (_invalidInput)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            '请输入有效的 Pixiv 作品链接或 ID',
-                            style: AppTypography.caption.copyWith(
-                              color: scheme.error,
+                        const SizedBox(width: 8),
+                        const Text('Pixiv', style: AppTypography.wordmark),
+                        const Spacer(),
+                        AppIconButton(
+                          icon: const SvgIcon(AppIcons.settings, size: 18),
+                          tooltip: 'Pixiv 线路：${source.label}',
+                          glassTransparent: true,
+                          onPressed: () =>
+                              context.push('/mine/settings?section=pixiv'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextFieldTapRegion(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: AppSearchBar(
+                              controller: _input,
+                              focusNode: _focus,
+                              decoration: const InputDecoration(
+                                hintText: '关键词、作品链接或 ID',
+                              ),
+                              textInputAction: TextInputAction.search,
+                              onSubmitted: _submit,
+                              onTapOutside: (_) => _focus.unfocus(),
+                              onChanged: (_) {
+                                if (_invalidInput) {
+                                  setState(() => _invalidInput = false);
+                                }
+                              },
                             ),
                           ),
-                        ),
-                    ],
-                  ),
+                          const SizedBox(width: 8),
+                          AppIconButton(
+                            icon: const SvgIcon(AppIcons.search, size: 20),
+                            tooltip: '搜索或打开作品',
+                            glassTransparent: true,
+                            onPressed: () => _submit(_input.text),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (context.isLiquidGlass)
+                      GlassMaterialize(
+                        visible: _invalidInput,
+                        maintainState: false,
+                        child: inputError,
+                      )
+                    else if (_invalidInput)
+                      inputError,
+                  ],
                 ),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) =>
-                        _buildResults(context, state, constraints.maxWidth),
-                  ),
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) =>
+                      _buildResults(context, state, constraints.maxWidth),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
+    );
+    return AppGlassPage(
+      showBackground: widget.query != null,
+      body: widget.query != null && !context.isLiquidGlass
+          ? Stack(
+              fit: StackFit.expand,
+              children: [content, AppBackEdge(onBack: _backToDiscovery)],
+            )
+          : content,
     );
   }
 
@@ -164,9 +361,30 @@ class _PixivPageState extends ConsumerState<PixivPage> {
     final text = MediaQuery.textScalerOf(context);
     final textHeight = text.scale(13) * 1.32 + text.scale(12) * 1.4 + 22;
     final scheme = Theme.of(context).colorScheme;
-    final topic = state.topic ?? (state.query.isEmpty ? _lastTopic : null);
+    final period = widget.query == null ? state.period ?? _period : null;
+    final items = _type == PixivArtworkType.all
+        ? state.items
+        : state.items.where((item) => item.type == _type).toList();
+    final featured = period != null && items.length > 4
+        ? items.take(4).toList()
+        : const <PixivSearchHit>[];
+    final grid =
+        featured.isEmpty ? items : items.skip(featured.length).toList();
+    Widget card(PixivSearchHit item) => _ResultTile(
+          key: ValueKey(item.id),
+          item: item,
+          coverRatio: coverRatio,
+          onTap: () => _openArtwork(item.id),
+          onAuthor: item.authorId == null
+              ? null
+              : () => _searchAuthor(item.author, item.authorId!),
+          onTag: item.tags.isEmpty ? null : () => _searchFor(item.tags.first),
+          onSave: () => savePixivOriginal(this.context, ref, item.id),
+        );
     final footer = state.error?.message ??
-        (state.query.isNotEmpty && state.items.isEmpty && !state.loading
+        (items.isEmpty &&
+                !state.loading &&
+                (state.period != null || state.query.isNotEmpty)
             ? '暂无符合条件的作品'
             : null);
     return CustomScrollView(
@@ -176,43 +394,112 @@ class _PixivPageState extends ConsumerState<PixivPage> {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(gutter, 2, gutter, 12),
-            child: topic == null
+            child: period == null
                 ? Row(
                     children: [
                       const Expanded(
                         child: Text('搜索结果', style: AppTypography.sectionTitle),
                       ),
                       AppButton.text(
-                        onPressed: () => _discover(_lastTopic),
+                        onPressed: _backToDiscovery,
                         child: const Text('返回发现'),
                       ),
                     ],
                   )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      const Text('发现', style: AppTypography.sectionTitle),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          for (final option in PixivTopic.values)
-                            AppChip(
-                              key: ValueKey(option),
-                              kind: AppChipKind.choice,
-                              label: Text(option.label),
-                              selected: option == topic,
-                              onTap: () {
-                                if (option != topic) _discover(option);
-                              },
-                            ),
-                        ],
+                      const Expanded(
+                        child: Text('发现', style: AppTypography.sectionTitle),
                       ),
+                      _rankPicker(context, period),
                     ],
                   ),
           ),
         ),
+        if (_popularTags.isNotEmpty && period != null)
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: MediaQuery.textScalerOf(context).scale(36),
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: gutter),
+                scrollDirection: Axis.horizontal,
+                clipBehavior: context.isLiquidGlass ? Clip.none : Clip.hardEdge,
+                children: [
+                  for (final tag in _popularTags)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: Center(
+                        child: AppChip(
+                          kind: AppChipKind.choice,
+                          label: Text(tag, style: AppTypography.caption),
+                          cornerRadius: AppColors.radiusPill,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          onTap: () => _searchFor(tag),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 16),
+            child: context.isLiquidGlass
+                ? GlassTabBar.inline(
+                    tabs: [
+                      for (final type in PixivArtworkType.values)
+                        GlassTab(label: type.label),
+                    ],
+                    selectedIndex: _type.index,
+                    onTabSelected: (index) => setState(
+                      () => _type = PixivArtworkType.values[index],
+                    ),
+                    quality: GlassQuality.premium,
+                    backgroundQuality: GlassQuality.premium,
+                    settings: AppGlassTheme.inlineTabTrack(context),
+                    indicatorSettings: AppGlassTheme.dockIndicatorLens,
+                    indicatorPinchStrength: AppGlassTheme.dockIndicatorPinch,
+                    indicatorExpansion: AppGlassTheme.dockIndicatorExpansion,
+                    innerBlur: 6,
+                  )
+                : AppSegmentedControl<PixivArtworkType>(
+                    segments: [
+                      for (final type in PixivArtworkType.values)
+                        AppSegment(value: type, label: Text(type.label)),
+                    ],
+                    selected: _type,
+                    onChanged: (type) => setState(() => _type = type),
+                  ),
+          ),
+        ),
+        if (featured.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 126 / coverRatio + textHeight,
+              child: ListView.separated(
+                padding: const EdgeInsets.symmetric(horizontal: gutter),
+                scrollDirection: Axis.horizontal,
+                itemCount: featured.length,
+                separatorBuilder: (_, __) => const SizedBox(width: spacing),
+                itemBuilder: (_, index) => SizedBox(
+                  width: 126,
+                  child: card(featured[index]),
+                ),
+              ),
+            ),
+          ),
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(gutter, 18, gutter, 10),
+              child: Text('更多榜单作品', style: AppTypography.sectionTitle),
+            ),
+          ),
+        ],
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: gutter),
           sliver: SliverGrid.builder(
@@ -222,16 +509,8 @@ class _PixivPageState extends ConsumerState<PixivPage> {
               mainAxisSpacing: spacing,
               mainAxisExtent: coverHeight + textHeight,
             ),
-            itemCount: state.items.length,
-            itemBuilder: (context, index) {
-              final item = state.items[index];
-              return _ResultTile(
-                key: ValueKey(item.id),
-                item: item,
-                coverRatio: coverRatio,
-                onTap: () => _openArtwork(item.id),
-              );
-            },
+            itemCount: grid.length,
+            itemBuilder: (_, index) => card(grid[index]),
           ),
         ),
         SliverToBoxAdapter(
@@ -250,7 +529,7 @@ class _PixivPageState extends ConsumerState<PixivPage> {
                 if (state.loading)
                   AppProgressIndicator.circular(
                     size: 22,
-                    semanticsLabel: topic == null ? '正在搜索' : '正在加载作品',
+                    semanticsLabel: period == null ? '正在搜索' : '正在加载作品',
                   ),
                 if (!state.loading && state.nextPage != null)
                   AppButton.text(
@@ -268,23 +547,71 @@ class _PixivPageState extends ConsumerState<PixivPage> {
   }
 }
 
+class _RankLabel extends StatelessWidget {
+  const _RankLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: AppTypography.caption),
+          const SizedBox(width: 4),
+          const SvgIcon(AppIcons.chevronDown, size: 14),
+        ],
+      );
+}
+
 class _ResultTile extends StatelessWidget {
   const _ResultTile({
     super.key,
     required this.item,
     required this.coverRatio,
     required this.onTap,
+    required this.onSave,
+    this.onAuthor,
+    this.onTag,
   });
 
   final PixivSearchHit item;
   final double coverRatio;
   final VoidCallback onTap;
+  final VoidCallback onSave;
+  final VoidCallback? onAuthor;
+  final VoidCallback? onTag;
+
+  Future<void> _copy(BuildContext context) async {
+    await Clipboard.setData(
+      ClipboardData(text: 'https://www.pixiv.net/artworks/${item.id}'),
+    );
+    if (context.mounted) {
+      AppToast.show(
+        context,
+        '已复制作品链接',
+        icon: AppIcons.check,
+        useGlassToast: true,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(AppColors.radiusCard);
-    return AppSurface(
+    final actions = [
+      ('查看详情', AppIcons.bookOpen, onTap),
+      if (onAuthor != null) ('查看画师作品', AppIcons.user, onAuthor!),
+      if (onTag != null) ('搜索主标签', AppIcons.search, onTag!),
+      ('复制作品链接', AppIcons.share, () => unawaited(_copy(context))),
+      ('保存首图', AppIcons.download, onSave),
+    ];
+    Widget preview() => PixivImage(
+          uri: item.thumbnail,
+          fit: BoxFit.cover,
+          cacheWidth: 480,
+        );
+    final card = AppSurface(
       borderRadius: radius,
       onTap: onTap,
       child: ClipRRect(
@@ -294,9 +621,49 @@ class _ResultTile extends StatelessWidget {
           children: [
             AspectRatio(
               aspectRatio: coverRatio,
-              child: ColoredBox(
-                color: scheme.surfaceContainerHigh,
-                child: PixivImage(uri: item.thumbnail, fit: BoxFit.cover),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ColoredBox(
+                    color: scheme.surfaceContainerHigh,
+                    child: preview(),
+                  ),
+                  if (item.pageCount > 1 || item.bookmarks != null)
+                    PositionedDirectional(
+                      end: 6,
+                      bottom: 6,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: scheme.surface.withValues(alpha: .9),
+                          borderRadius:
+                              BorderRadius.circular(AppColors.radiusPill),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          child: Row(
+                            children: [
+                              if (item.pageCount > 1) ...[
+                                const SvgIcon(AppIcons.photo, size: 12),
+                                Text(
+                                  ' ${item.pageCount}',
+                                  style: AppTypography.micro,
+                                ),
+                              ],
+                              if (item.bookmarks case final count?) ...[
+                                if (item.pageCount > 1)
+                                  const SizedBox(width: 6),
+                                const SvgIcon(AppIcons.bookmark, size: 12),
+                                Text(' $count', style: AppTypography.micro),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
             Expanded(
@@ -326,6 +693,44 @@ class _ResultTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+    if (context.isLiquidGlass) {
+      final theme = AppGlassTheme.of(context);
+      return GlassContextMenu(
+        quality: AppGlassTheme.overlayQuality,
+        settings: theme.overlay,
+        rowBorderRadius: AppColors.radiusCard,
+        previewBuilder: (_) => preview(),
+        actions: [
+          for (final (label, icon, run) in actions)
+            GlassContextMenuAction(
+              icon: SvgIcon(icon, size: 18),
+              onPressed: run,
+              child: Text(label),
+            ),
+        ],
+        child: card,
+      );
+    }
+    return GestureDetector(
+      onLongPress: () async {
+        final action = await AppSheet.show<VoidCallback>(
+          context: context,
+          builder: (sheet) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (label, icon, run) in actions)
+                AppListTile(
+                  title: Text(label),
+                  leading: SvgIcon(icon, size: 18),
+                  onTap: () => Navigator.of(sheet).pop(run),
+                ),
+            ],
+          ),
+        );
+        if (context.mounted) action?.call();
+      },
+      child: card,
     );
   }
 }

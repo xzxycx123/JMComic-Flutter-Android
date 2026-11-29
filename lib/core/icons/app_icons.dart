@@ -9,11 +9,14 @@ abstract final class AppIcons {
   static const String search = 'assets/icons/search.svg';
   static const String back = 'assets/icons/back.svg';
   static const String forward = 'assets/icons/forward.svg';
+  static const String chevronDown = 'assets/icons/chevron-down.svg';
+  static const String pixiv = 'assets/icons/pixiv.svg';
   static const String close = 'assets/icons/close.svg';
   static const String eye = 'assets/icons/eye.svg';
   static const String eyeOff = 'assets/icons/eye-off.svg';
   static const String theme = 'assets/icons/theme.svg';
   static const String bookmark = 'assets/icons/bookmark.svg';
+  static const String photo = 'assets/icons/photo.svg';
   static const String play = 'assets/icons/play.svg';
   static const String bookOpen = 'assets/icons/book-open.svg';
   static const String grid = 'assets/icons/grid.svg';

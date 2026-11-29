@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -73,7 +74,9 @@ class _CookieInterceptor extends Interceptor {
 
   @override
   void onResponse(
-      Response<dynamic> response, ResponseInterceptorHandler handler,) {
+    Response<dynamic> response,
+    ResponseInterceptorHandler handler,
+  ) {
     jar.absorb(response);
     handler.next(response);
   }
@@ -92,16 +95,18 @@ Dio createJmDio({
   Duration connectTimeout = const Duration(seconds: 8),
   Duration ioTimeout = const Duration(seconds: 30),
   Duration idleTimeout = const Duration(seconds: 15),
+  bool followRedirects = true,
+  String userAgent = JmConstants.userAgent,
 }) {
   final dio = Dio(
     BaseOptions(
       connectTimeout: connectTimeout,
       sendTimeout: ioTimeout,
       receiveTimeout: ioTimeout,
-      followRedirects: true,
+      followRedirects: followRedirects,
       maxRedirects: 5,
       responseType: ResponseType.plain,
-      headers: <String, dynamic>{'User-Agent': JmConstants.userAgent},
+      headers: <String, dynamic>{'User-Agent': userAgent},
     ),
   );
 
@@ -127,4 +132,51 @@ Dio createJmDio({
     dio.interceptors.add(_CookieInterceptor(jar));
   }
   return dio;
+}
+
+extension DioTimeout on DioException {
+  bool get isTimeout => switch (type) {
+        DioExceptionType.connectionTimeout ||
+        DioExceptionType.sendTimeout ||
+        DioExceptionType.receiveTimeout =>
+          true,
+        _ => false,
+      };
+}
+
+Future<T> withDioDeadline<T>(
+  Duration budget,
+  Future<T> Function(CancelToken) request, {
+  CancelToken? cancelToken,
+}) async {
+  final parentError = cancelToken?.cancelError;
+  if (parentError != null) throw parentError;
+  if (budget <= Duration.zero) throw TimeoutException('请求超时', budget);
+
+  final requestToken = CancelToken();
+  var finished = false;
+  final parentCancellation = cancelToken?.whenCancel;
+  if (parentCancellation != null) {
+    unawaited(
+      parentCancellation.then((error) {
+        if (!finished) requestToken.cancel(error);
+      }),
+    );
+  }
+
+  try {
+    return await request(requestToken).timeout(
+      budget,
+      onTimeout: () {
+        requestToken.cancel();
+        throw cancelToken?.cancelError ?? TimeoutException('请求超时', budget);
+      },
+    );
+  } on DioException {
+    final parentError = cancelToken?.cancelError;
+    if (parentError != null) throw parentError;
+    rethrow;
+  } finally {
+    finished = true;
+  }
 }

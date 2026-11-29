@@ -117,7 +117,7 @@ class _MemoryProgressStore extends ProgressStore {
 
 /// widget 测试用的内存设置 store：避免 Hive 写盘定时器卡在 fake-async 里。
 class _MemorySettingsStore extends SettingsStore {
-  _MemorySettingsStore(Box<dynamic> box) : super(box);
+  _MemorySettingsStore(super.box);
 
   AppSettings _value = const AppSettings();
 

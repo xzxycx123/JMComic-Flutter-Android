@@ -4,12 +4,22 @@ class PixivSearchHit {
     required this.title,
     required this.author,
     required this.thumbnail,
+    this.tags = const [],
+    this.pageCount = 1,
+    this.type = PixivArtworkType.illustration,
+    this.bookmarks,
+    this.authorId,
   });
 
   final String id;
   final String title;
   final String author;
   final Uri thumbnail;
+  final List<String> tags;
+  final int pageCount;
+  final PixivArtworkType type;
+  final int? bookmarks;
+  final String? authorId;
 }
 
 class PixivSearchPage {
@@ -24,11 +34,19 @@ class PixivArtwork {
     required this.title,
     required this.author,
     required this.pages,
+    this.tags = const [],
+    this.authorId,
+    this.bookmarks,
+    this.views,
   });
 
   final String title;
   final String author;
   final List<PixivArtworkPage> pages;
+  final List<String> tags;
+  final String? authorId;
+  final int? bookmarks;
+  final int? views;
 }
 
 class PixivArtworkPage {
@@ -36,18 +54,64 @@ class PixivArtworkPage {
     required this.image,
     required this.width,
     required this.height,
+    this.thumbnail,
+    this.original,
   });
 
   final Uri image;
   final int width;
   final int height;
+  final Uri? thumbnail;
+  final Uri? original;
+}
+
+enum PixivArtworkType {
+  all('全部'),
+  illustration('插画'),
+  manga('漫画');
+
+  const PixivArtworkType(this.label);
+  final String label;
+}
+
+enum PixivRankPeriod {
+  daily('今日排行', 'daily', 'day'),
+  weekly('本周排行', 'weekly', 'week'),
+  monthly('本月排行', 'monthly', 'month'),
+  rookie('新人榜', 'rookie', 'week_rookie'),
+  original('原创榜', 'original', 'week_original');
+
+  const PixivRankPeriod(this.label, this.webMode, this.appMode);
+  final String label;
+  final String webMode;
+  final String appMode;
+}
+
+enum PixivApiSource {
+  auto('自动优选'),
+  domestic('国内直连镜像'),
+  official('国际 - Pixiv 官网'),
+  pictures('国际 - pixiv.pictures');
+
+  const PixivApiSource(this.label);
+  final String label;
+}
+
+class PixivProbeResult {
+  const PixivProbeResult(this.label, this.latency, {this.failure, this.host});
+
+  final String label;
+  final Duration latency;
+  final String? failure;
+  final String? host;
 }
 
 enum PixivFailure implements Exception {
   unavailable('此作品无法在 Pixiv 阅读器中显示'),
-  unsupported('此作品类型暂不支持'),
+  unsupported('暂不支持 Pixiv 动图或该作品类型'),
   invalidResponse('Pixiv 返回的数据无法读取'),
   rateLimited('请求过于频繁，请稍后重试'),
+  timeout('连接 Pixiv 超时，请稍后重试'),
   network('无法连接 Pixiv，请检查网络后重试'),
   image('图片加载失败');
 

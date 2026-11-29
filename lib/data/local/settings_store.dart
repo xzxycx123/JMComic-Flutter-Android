@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_ce/hive.dart';
 
 import '../../core/utils/file_names.dart';
+import '../models/pixiv_artwork.dart';
 import 'hive_init.dart';
 
 /// 外观模式（默认浅色，不是跟随系统）。
@@ -61,6 +62,10 @@ class AppSettings {
     this.saveImagePath = defaultSaveImageDir,
     this.autoUpdateCheck = true,
     this.skippedReleaseTag = '',
+    this.pixivEnabled = true,
+    this.pixivApiSource = PixivApiSource.auto,
+    this.pixivMetadataBase = '',
+    this.pixivMirrorHost = '',
   });
 
   final AppThemeMode themeMode;
@@ -82,6 +87,10 @@ class AppSettings {
 
   /// 用户点过「跳过此版本」的 tag；下次同 tag 不再弹窗，新版本来照常提醒。
   final String skippedReleaseTag;
+  final bool pixivEnabled;
+  final PixivApiSource pixivApiSource;
+  final String pixivMetadataBase;
+  final String pixivMirrorHost;
 
   AppSettings copyWith({
     AppThemeMode? themeMode,
@@ -93,6 +102,10 @@ class AppSettings {
     String? saveImagePath,
     bool? autoUpdateCheck,
     String? skippedReleaseTag,
+    bool? pixivEnabled,
+    PixivApiSource? pixivApiSource,
+    String? pixivMetadataBase,
+    String? pixivMirrorHost,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -104,6 +117,10 @@ class AppSettings {
         saveImagePath: saveImagePath ?? this.saveImagePath,
         autoUpdateCheck: autoUpdateCheck ?? this.autoUpdateCheck,
         skippedReleaseTag: skippedReleaseTag ?? this.skippedReleaseTag,
+        pixivEnabled: pixivEnabled ?? this.pixivEnabled,
+        pixivApiSource: pixivApiSource ?? this.pixivApiSource,
+        pixivMetadataBase: pixivMetadataBase ?? this.pixivMetadataBase,
+        pixivMirrorHost: pixivMirrorHost ?? this.pixivMirrorHost,
       );
 }
 
@@ -120,6 +137,7 @@ class SettingsStore {
   static const String _keySaveImagePath = 'saveImagePath';
   static const String _keyAutoUpdateCheck = 'autoUpdateCheck';
   static const String _keySkippedReleaseTag = 'skippedReleaseTag';
+  static const _keyPixiv = 'pixivSettings';
 
   final Box<dynamic> _box;
 
@@ -136,19 +154,44 @@ class SettingsStore {
         ),
         autoUpdateCheck: (_box.get(_keyAutoUpdateCheck) as bool?) ?? true,
         skippedReleaseTag: (_box.get(_keySkippedReleaseTag) as String?) ?? '',
+        pixivEnabled:
+            (_pixiv['enabled'] ?? _box.get('pixivEnabled')) as bool? ?? true,
+        pixivApiSource: switch (_pixiv['api'] ?? _box.get('pixivApiSource')) {
+          'hibi' || 'domestic' => PixivApiSource.domestic,
+          'official' => PixivApiSource.official,
+          'pictures' => PixivApiSource.pictures,
+          _ => PixivApiSource.auto,
+        },
+        pixivMetadataBase: _pixiv['base'] as String? ?? '',
+        pixivMirrorHost: switch (_pixiv['image'] ??
+            (_box.get('pixivImageSource') == 'official'
+                ? 'i.pximg.net'
+                : _box.get('pixivMirrorHost'))) {
+          'pixiv.pictures' => 'api.pxve.cc',
+          final String host => host,
+          _ => '',
+        },
       );
 
-  Future<void> write(AppSettings settings) async {
-    await _box.put(_keyThemeMode, settings.themeMode.code);
-    await _box.put(_keyInterfaceStyle, settings.interfaceStyle.code);
-    await _box.put(_keyReaderMode, settings.defaultReaderMode);
-    await _box.put(_keyPageTurnAnimation, settings.pageTurnAnimation);
-    await _box.put(_keyAutoSwitchHost, settings.autoSwitchHost);
-    await _box.put(_keyRememberPassword, settings.rememberPassword);
-    await _box.put(_keySaveImagePath, settings.saveImagePath);
-    await _box.put(_keyAutoUpdateCheck, settings.autoUpdateCheck);
-    await _box.put(_keySkippedReleaseTag, settings.skippedReleaseTag);
-  }
+  Map get _pixiv => _box.get(_keyPixiv) as Map? ?? const {};
+
+  Future<void> write(AppSettings settings) => _box.putAll({
+        _keyThemeMode: settings.themeMode.code,
+        _keyInterfaceStyle: settings.interfaceStyle.code,
+        _keyReaderMode: settings.defaultReaderMode,
+        _keyPageTurnAnimation: settings.pageTurnAnimation,
+        _keyAutoSwitchHost: settings.autoSwitchHost,
+        _keyRememberPassword: settings.rememberPassword,
+        _keySaveImagePath: settings.saveImagePath,
+        _keyAutoUpdateCheck: settings.autoUpdateCheck,
+        _keySkippedReleaseTag: settings.skippedReleaseTag,
+        _keyPixiv: {
+          'enabled': settings.pixivEnabled,
+          'api': settings.pixivApiSource.name,
+          'base': settings.pixivMetadataBase,
+          'image': settings.pixivMirrorHost,
+        },
+      });
 }
 
 final Provider<SettingsStore> settingsStoreProvider = Provider<SettingsStore>(
@@ -169,6 +212,15 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   Future<void> setThemeMode(AppThemeMode mode) =>
       _commit(state.copyWith(themeMode: mode));
+
+  Future<void> setPixivEnabled(bool value) =>
+      _commit(state.copyWith(pixivEnabled: value));
+  Future<void> setPixivApiSource(PixivApiSource value) =>
+      _commit(state.copyWith(pixivApiSource: value));
+  Future<void> setPixivMetadataBase(String value) =>
+      _commit(state.copyWith(pixivMetadataBase: value.trim()));
+  Future<void> setPixivMirrorHost(String value) =>
+      _commit(state.copyWith(pixivMirrorHost: value));
 
   Future<void> setInterfaceStyle(AppInterfaceStyle style) =>
       _commit(state.copyWith(interfaceStyle: style));

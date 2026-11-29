@@ -93,6 +93,34 @@ void main() {
     expect(store.healthOf(client.apiHost)?.ok, isTrue);
   });
 
+  test('单次请求到期取消连接，记录超时并切换到下一条线路', () async {
+    const slowHost = 'slow.example.com';
+    await store.setManualHost(slowHost);
+    final pending = Completer<ResponseBody>();
+    late CancelToken requestToken;
+    final timeoutAdapter = _HostStubAdapter((options) {
+      if (options.uri.host == slowHost) {
+        requestToken = options.cancelToken!;
+        return pending.future;
+      }
+      return _json(_envelope(Fixtures.promote()));
+    });
+    dio.httpClientAdapter = timeoutAdapter;
+    final timeoutClient = JmApiClient(
+      store: store,
+      dio: dio,
+      cookieJar: JmCookieJar(),
+      timestampProvider: () => _ts,
+      attemptTimeout: const Duration(milliseconds: 100),
+    );
+
+    expect(await timeoutClient.fetchPromote(), isNotEmpty);
+    expect(requestToken.isCancelled, isTrue);
+    expect(timeoutAdapter.visited.first, slowHost);
+    expect(store.healthOf(slowHost)?.status, 'timeout');
+    pending.complete(_json(''));
+  });
+
   test('成功线路会被置顶：下一次请求不再先撞失败线路', () async {
     await store.setManualHost('dead.example.com');
     await client.fetchPromote();

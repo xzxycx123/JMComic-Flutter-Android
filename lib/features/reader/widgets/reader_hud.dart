@@ -169,7 +169,7 @@ class ReaderHud extends StatelessWidget {
                     children: <Widget>[
                       AppIconButton(
                         onPressed: onExit,
-                        tooltip: glass ? '返回' : null,
+                        tooltip: '返回',
                         glassSize: 34,
                         icon: SvgIcon(
                           AppIcons.back,
@@ -359,7 +359,7 @@ class ReaderHud extends StatelessWidget {
 
     final builder = glassPickerBuilder;
     if (builder == null) return trigger(context, () => onSwitchLine?.call());
-    return _ReaderHudPicker(
+    return AppGlassPopover(
       triggerBuilder: trigger,
       contentBuilder: builder,
       height: glassPickerHeight,
@@ -384,83 +384,6 @@ class ReaderHud extends StatelessWidget {
           child: child,
         ),
       ),
-    );
-  }
-}
-
-class _ReaderHudPicker extends StatefulWidget {
-  const _ReaderHudPicker({
-    required this.triggerBuilder,
-    required this.contentBuilder,
-    required this.height,
-    this.onOpenChanged,
-  });
-
-  final Widget Function(BuildContext, VoidCallback) triggerBuilder;
-  final ReaderHudPickerBuilder contentBuilder;
-  final double height;
-  final ValueChanged<bool>? onOpenChanged;
-
-  @override
-  State<_ReaderHudPicker> createState() => _ReaderHudPickerState();
-}
-
-class _ReaderHudPickerState extends State<_ReaderHudPicker> {
-  final _controller = GlassPopoverController();
-  LocalHistoryEntry? _history;
-
-  void _open() {
-    final route = ModalRoute.of(context);
-    if (route != null && _history == null) {
-      final entry = LocalHistoryEntry(
-        impliesAppBarDismissal: false,
-        onRemove: () {
-          if (_history == null) return;
-          _history = null;
-          _controller.close();
-        },
-      );
-      _history = entry;
-      route.addLocalHistoryEntry(entry);
-    }
-    widget.onOpenChanged?.call(true);
-  }
-
-  void _removeHistory() {
-    final entry = _history;
-    _history = null;
-    entry?.remove();
-  }
-
-  void _close() {
-    _removeHistory();
-    widget.onOpenChanged?.call(false);
-  }
-
-  @override
-  void dispose() {
-    _removeHistory();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = AppGlassTheme.of(context);
-    final size = MediaQuery.sizeOf(context);
-    final safeArea = MediaQuery.viewPaddingOf(context);
-    final maxHeight = (size.height - safeArea.vertical - 24).clamp(1.0, 336.0);
-    return GlassPopover(
-      controller: _controller,
-      triggerBuilder: widget.triggerBuilder,
-      contentBuilder: widget.contentBuilder,
-      popoverWidth: (size.width - safeArea.horizontal - 24).clamp(1.0, 288.0),
-      popoverHeight: widget.height.clamp(1.0, maxHeight),
-      popoverBorderRadius: 20,
-      settings: theme.overlay,
-      quality: GlassQuality.premium,
-      enableInteractionGlow: !theme.reduceMotion,
-      onOpen: _open,
-      onClose: _close,
     );
   }
 }

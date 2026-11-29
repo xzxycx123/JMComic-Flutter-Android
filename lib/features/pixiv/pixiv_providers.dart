@@ -25,21 +25,11 @@ final pixivImageProvider =
   return ref.watch(pixivRepositoryProvider).loadImage(uri, cancelToken: token);
 });
 
-enum PixivTopic {
-  landscape('风景', '風景'),
-  animals('动物', '動物'),
-  plants('植物', '植物');
-
-  const PixivTopic(this.label, this.query);
-
-  final String label;
-  final String query;
-}
-
 class PixivSearchState {
   const PixivSearchState({
     this.query = '',
-    this.topic,
+    this.period,
+    this.authorId,
     this.items = const [],
     this.nextPage,
     this.loading = false,
@@ -47,7 +37,8 @@ class PixivSearchState {
   });
 
   final String query;
-  final PixivTopic? topic;
+  final PixivRankPeriod? period;
+  final String? authorId;
   final List<PixivSearchHit> items;
   final int? nextPage;
   final bool loading;
@@ -63,11 +54,14 @@ class PixivSearchController extends AutoDisposeNotifier<PixivSearchState> {
     return const PixivSearchState();
   }
 
-  Future<void> discover(PixivTopic topic) =>
-      _start(PixivSearchState(query: topic.query, topic: topic, nextPage: 1));
+  Future<void> discover(PixivRankPeriod period) =>
+      _start(PixivSearchState(period: period, nextPage: 1));
 
   Future<void> submit(String query) =>
       _start(PixivSearchState(query: query, nextPage: 1));
+
+  Future<void> author(String author, String id) =>
+      _start(PixivSearchState(query: author, authorId: id, nextPage: 1));
 
   Future<void> _start(PixivSearchState initial) {
     _active?.cancel();
@@ -86,22 +80,27 @@ class PixivSearchController extends AutoDisposeNotifier<PixivSearchState> {
     _active = token;
     state = PixivSearchState(
       query: previous.query,
-      topic: previous.topic,
+      period: previous.period,
+      authorId: previous.authorId,
       items: previous.items,
       nextPage: pageNumber,
       loading: true,
     );
     try {
-      final page = await ref.read(pixivRepositoryProvider).search(
-            previous.query,
-            pageNumber,
-            cancelToken: token,
-          );
+      final repository = ref.read(pixivRepositoryProvider);
+      final page = await switch ((previous.period, previous.authorId)) {
+        (final period?, _) =>
+          repository.ranking(period, pageNumber, cancelToken: token),
+        (_, final author?) =>
+          repository.authorWorks(author, pageNumber, cancelToken: token),
+        _ => repository.search(previous.query, pageNumber, cancelToken: token),
+      };
       if (token.isCancelled) return;
       final seen = previous.items.map((item) => item.id).toSet();
       state = PixivSearchState(
         query: previous.query,
-        topic: previous.topic,
+        period: previous.period,
+        authorId: previous.authorId,
         items: List.unmodifiable([
           ...previous.items,
           ...page.items.where((item) => seen.add(item.id)),
@@ -112,7 +111,8 @@ class PixivSearchController extends AutoDisposeNotifier<PixivSearchState> {
       if (token.isCancelled) return;
       state = PixivSearchState(
         query: previous.query,
-        topic: previous.topic,
+        period: previous.period,
+        authorId: previous.authorId,
         items: previous.items,
         nextPage: pageNumber,
         error: failure,

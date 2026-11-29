@@ -12,6 +12,7 @@ import 'package:jm_comic/data/local/download_store.dart';
 import 'package:jm_comic/data/local/settings_store.dart';
 import 'package:jm_comic/data/repositories/home_repository.dart';
 import 'package:jm_comic/features/mine/mine_page.dart';
+import 'package:jm_comic/features/mine/settings_page.dart';
 import 'package:jm_comic/features/shell/glass_nav_bar.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -98,6 +99,32 @@ void main() {
     void scrollMineTo(double offset) {
       tester.state<ScrollableState>(mineList.first).position.jumpTo(offset);
     }
+
+    final settings = find.text('全部设置');
+    await tester.scrollUntilVisible(settings, 170, scrollable: mineList.first);
+    await Scrollable.ensureVisible(tester.element(settings), alignment: .4);
+    await _pumpFrames(tester);
+    await tester.tap(settings);
+    await _pumpFrames(tester, frames: 12);
+    expect(find.byType(SettingsPage), findsOneWidget);
+    expect(find.byType(GlassNavBar), findsNothing);
+    await tester.tap(find.byTooltip('返回'));
+    await _pumpFrames(tester, frames: 12);
+    expect(find.byType(GlassNavBar), findsOneWidget);
+
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(JmComicApp)));
+    container.read(goRouterProvider).go('/mine/settings?section=pixiv');
+    await _pumpFrames(tester, frames: 12);
+    expect(
+      tester.widget<SettingsPage>(find.byType(SettingsPage)).pixivFirst,
+      isTrue,
+    );
+    expect(find.byType(GlassNavBar), findsNothing);
+    await tester.tap(find.byTooltip('返回'));
+    await _pumpFrames(tester, frames: 12);
+    scrollMineTo(0);
+    await _pumpFrames(tester, frames: 2);
 
     expect(find.text('未登录 · 本地模式'), findsOneWidget);
     scrollMineTo(120);

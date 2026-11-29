@@ -11,6 +11,7 @@ import '../../data/local/hive_init.dart';
 import '../../data/local/progress_store.dart';
 import '../../data/local/session_store.dart';
 import '../../data/local/settings_store.dart';
+import '../../data/local/pixiv_image_cache.dart';
 import '../../data/repositories/album_repository.dart';
 import '../../data/repositories/catalog_repository.dart';
 import '../../data/repositories/download_repository.dart';
@@ -27,6 +28,8 @@ import '../../data/sources/jm_host_probe.dart';
 import '../../data/sources/jm_html_scraper.dart';
 import '../../data/sources/pdf_reader_channel.dart';
 import '../../data/sources/pixiv_api_client.dart';
+import '../../data/sources/pixiv_hibi_client.dart';
+import '../../data/sources/pixiv_image_mirror.dart';
 import '../../data/models/user_session.dart';
 import '../../features/download/engine/notification_service.dart';
 import '../../features/download/engine/pdf_sink.dart';
@@ -182,17 +185,43 @@ final FutureProvider<SearchRepository> searchRepositoryProvider =
   );
 });
 
-final Provider<PixivRepository> pixivRepositoryProvider =
-    Provider<PixivRepository>((ref) {
-  final dio = Dio(
-    BaseOptions(
-      connectTimeout: const Duration(seconds: 8),
-      receiveTimeout: const Duration(seconds: 20),
-      headers: {'User-Agent': '${AppConfig.appName}/${AppConfig.appVersion}'},
-    ),
+final _pixivApiProvider = Provider<PixivApiClient>((ref) {
+  final dio = createJmDio(
+    connectTimeout: const Duration(seconds: 5),
+    ioTimeout: const Duration(seconds: 12),
+    followRedirects: false,
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+        'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
   );
   ref.onDispose(dio.close);
-  return PixivRepository(PixivApiClient(dio));
+  return PixivApiClient(dio);
+});
+
+final pixivImageMirrorProvider = Provider<PixivImageMirror>(
+  (ref) => PixivImageMirror(ref.watch(_pixivApiProvider)),
+);
+
+final _pixivMetadataCooldown = Provider<Map<Uri, DateTime>>((ref) => {});
+final pixivImageCacheProvider =
+    Provider<PixivImageCache>((ref) => PixivImageCache());
+
+final Provider<PixivRepository> pixivRepositoryProvider =
+    Provider<PixivRepository>((ref) {
+  final config = ref.watch(
+    settingsProvider.select(
+      (s) => (s.pixivApiSource, s.pixivMetadataBase, s.pixivMirrorHost),
+    ),
+  );
+  return PixivRepository(
+    ref.watch(_pixivApiProvider),
+    source: config.$1,
+    customBase: PixivHibiClient.parseBase(config.$2),
+    preferredImageHost: config.$3,
+    mirror: ref.watch(pixivImageMirrorProvider),
+    metadataCooldown: ref.watch(_pixivMetadataCooldown),
+    cache: ref.watch(pixivImageCacheProvider),
+    preferOfficial: const String.fromEnvironment('JM_PROXY').trim().isNotEmpty,
+  );
 });
 
 final FutureProvider<AlbumRepository> albumRepositoryProvider =

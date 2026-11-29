@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../data/local/settings_store.dart';
 import 'app_colors.dart';
 import 'app_typography.dart';
 
 /// 组件主题映射（app_colors 只放颜色 token，这里只做映射，widget 里不写 hex）。
 abstract final class AppTheme {
-  static ThemeData light() {
+  static ThemeData light({
+    AppInterfaceStyle interfaceStyle = AppInterfaceStyle.metal,
+  }) {
     const scheme = AppColors.lightScheme;
     return _build(
       scheme: scheme,
@@ -13,10 +17,13 @@ abstract final class AppTheme {
       ink: AppColors.lightInk,
       inkVariant: AppColors.lightInkVariant,
       shadowColor: AppColors.lightShadow,
+      interfaceStyle: interfaceStyle,
     );
   }
 
-  static ThemeData dark() {
+  static ThemeData dark({
+    AppInterfaceStyle interfaceStyle = AppInterfaceStyle.metal,
+  }) {
     const scheme = AppColors.darkScheme;
     return _build(
       scheme: scheme,
@@ -24,6 +31,7 @@ abstract final class AppTheme {
       ink: AppColors.darkInk,
       inkVariant: AppColors.darkInkVariant,
       shadowColor: Colors.transparent,
+      interfaceStyle: interfaceStyle,
     );
   }
 
@@ -33,6 +41,7 @@ abstract final class AppTheme {
     required Color ink,
     required Color inkVariant,
     required Color shadowColor,
+    required AppInterfaceStyle interfaceStyle,
   }) {
     final base = ThemeData(
       useMaterial3: true,
@@ -54,10 +63,15 @@ abstract final class AppTheme {
         foregroundColor: ink,
         titleTextStyle: AppTypography.title.copyWith(color: ink),
       ),
-      pageTransitionsTheme: const PageTransitionsTheme(
-        builders: <TargetPlatform, PageTransitionsBuilder>{
-          TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
-          TargetPlatform.iOS: FadeForwardsPageTransitionsBuilder(),
+      pageTransitionsTheme: PageTransitionsTheme(
+        builders: {
+          for (final platform in TargetPlatform.values)
+            platform: interfaceStyle == AppInterfaceStyle.liquidGlass
+                ? const GlassPageTransitionsBuilder(
+                    transitionCornerRadius:
+                        GlassDefaults.pageTransitionCornerRadius,
+                  )
+                : const FadeForwardsPageTransitionsBuilder(),
         },
       ),
       // Metal 皮肤的「二级菜单」（`showModalBottomSheet`：阅读器更多、排序、主题

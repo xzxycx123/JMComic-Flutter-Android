@@ -32,14 +32,33 @@ class ReaderImageSaver {
   /// 测试注入：所有文件落到这个根目录下。
   final Directory? _root;
 
-  Future<SavedReaderImage> save(String fileName, Uint8List bytes) async {
+  Future<SavedReaderImage> save(String fileName, Uint8List bytes) =>
+      _save(fileName, bytes);
+
+  Future<SavedReaderImage> saveOriginal(
+    String fileName,
+    Uint8List bytes, {
+    required String mimeType,
+  }) =>
+      _save(fileName, bytes, mimeType: mimeType);
+
+  Future<SavedReaderImage> _save(
+    String fileName,
+    Uint8List bytes, {
+    String? mimeType,
+  }) async {
     final relative = normalizeSaveDir(directory());
     if (_root == null && Platform.isAndroid) {
-      final saved = await const ReaderImageStoreChannel().savePng(
-        name: fileName,
-        directory: relative,
-        bytes: bytes,
-      );
+      const channel = ReaderImageStoreChannel();
+      final saved = mimeType == null
+          ? await channel.savePng(
+              name: fileName, directory: relative, bytes: bytes,)
+          : await channel.saveOriginal(
+              name: fileName,
+              directory: relative,
+              bytes: bytes,
+              mimeType: mimeType,
+            );
       return SavedReaderImage(name: saved.name, path: saved.path);
     }
 
@@ -67,4 +86,12 @@ class MemoryReaderImageSaver extends ReaderImageSaver {
     files[fileName] = bytes;
     return SavedReaderImage(name: fileName, path: '/memory/$fileName');
   }
+
+  @override
+  Future<SavedReaderImage> saveOriginal(
+    String fileName,
+    Uint8List bytes, {
+    required String mimeType,
+  }) =>
+      save(fileName, bytes);
 }

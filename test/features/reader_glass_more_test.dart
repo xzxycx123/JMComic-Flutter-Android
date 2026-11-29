@@ -9,6 +9,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:jm_comic/core/di/providers.dart';
 import 'package:jm_comic/core/icons/app_icons.dart';
 import 'package:jm_comic/core/theme/app_colors.dart';
+import 'package:jm_comic/core/theme/app_theme.dart';
 import 'package:jm_comic/core/ui/glass/app_glass.dart';
 import 'package:jm_comic/data/local/hive_init.dart';
 import 'package:jm_comic/data/local/progress_store.dart';
@@ -20,6 +21,8 @@ import 'package:jm_comic/features/reader/reader_image_saver.dart';
 import 'package:jm_comic/features/reader/reader_mode.dart';
 import 'package:jm_comic/features/reader/reader_page.dart';
 import 'package:jm_comic/features/reader/reader_providers.dart';
+import 'package:jm_comic/features/reader/widgets/page_turn_view.dart';
+import 'package:jm_comic/features/reader/widgets/reader_hud.dart';
 import 'package:jm_comic/features/reader/widgets/reader_tap_zones.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -160,6 +163,7 @@ Future<_GlassHarness> _pumpGlassReader(
   Duration? writeDelay,
   Size? logicalSize,
   double textScale = 1,
+  bool? reduceMotion,
   List<String>? systemUiCalls,
 }) async {
   if (logicalSize != null) {
@@ -238,11 +242,12 @@ Future<_GlassHarness> _pumpGlassReader(
       child: UncontrolledProviderScope(
         container: container,
         child: MaterialApp.router(
-          theme: ThemeData.light(),
+          theme: AppTheme.light(interfaceStyle: AppInterfaceStyle.liquidGlass),
           routerConfig: router,
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(
               textScaler: TextScaler.linear(textScale),
+              disableAnimations: reduceMotion,
             ),
             child: InterfaceStyleScope(
               style: AppInterfaceStyle.liquidGlass,
@@ -287,6 +292,75 @@ void main() {
 
   setUp(() async {
     await clearTestBoxes();
+  });
+
+  testWidgets('玻璃 HUD 跳页动画期间保持目标页，边界回弹遵循设置', (tester) async {
+    final harness = await _pumpGlassReader(tester);
+    final pager = tester.widget<PageTurnView>(find.byType(PageTurnView));
+    ReaderHud hud() => tester.widget<ReaderHud>(find.byType(ReaderHud));
+    expect(
+      tester.widget<PageView>(find.byType(PageView)).physics,
+      isA<BouncingScrollPhysics>(),
+    );
+
+    hud().onJump(3);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 110));
+    expect(pager.controller.page, inExclusiveRange(0, 2));
+    expect(hud().page, 3);
+    await tester.pumpAndSettle();
+    expect(pager.controller.page, 2);
+
+    final reader = find.byType(ReaderTapZones);
+    final origin = tester.getTopLeft(reader);
+    hud().onJump(3);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(tester.getTopLeft(reader).dx, greaterThan(origin.dx));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(reader), origin);
+
+    await harness.container
+        .read(settingsProvider.notifier)
+        .setPageTurnAnimation(false);
+    await tester.pump();
+    hud().onJump(3);
+    await tester.pump();
+    expect(tester.getTopLeft(reader), origin);
+    hud().onJump(1);
+    await tester.pump();
+    expect(pager.controller.page, 0);
+    expect(hud().page, 1);
+  });
+
+  testWidgets('减弱动态效果瞬切，边缘返回等待进度写入', (tester) async {
+    final harness = await _pumpGlassReader(
+      tester,
+      reduceMotion: true,
+      writeDelay: const Duration(milliseconds: 300),
+    );
+    final pager = tester.widget<PageTurnView>(find.byType(PageTurnView));
+    final hud = tester.widget<ReaderHud>(find.byType(ReaderHud));
+    hud.onJump(3);
+    await tester.pump();
+    expect(pager.controller.page, 2);
+
+    final rect = tester.getRect(find.byType(ReaderTapZones));
+    await tester.dragFrom(
+      Offset(rect.left + 5, rect.center.dy),
+      Offset(rect.width * .45, 0),
+    );
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(find.byType(ReaderTapZones), findsOneWidget);
+    final duplicateBack = tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    await duplicateBack;
+    expect(find.byType(ReaderTapZones), findsNothing);
+    expect(find.text('打开阅读器'), findsOneWidget);
+    expect(harness.read()?.page, 3);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('玻璃更多：二级气泡含三项，「选择节点」原生展开唯一三级气泡', (tester) async {

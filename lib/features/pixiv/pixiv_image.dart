@@ -13,6 +13,8 @@ class PixivImage extends ConsumerWidget {
     this.semanticLabel,
     this.cacheWidth,
     this.color,
+    this.thumbnail,
+    this.showStatus = true,
   });
 
   final Uri uri;
@@ -20,38 +22,74 @@ class PixivImage extends ConsumerWidget {
   final String? semanticLabel;
   final int? cacheWidth;
   final Color? color;
+  final Uri? thumbnail;
+  final bool showStatus;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = pixivImageProvider(uri);
-    Widget retry() => Center(
-          child: AppIconButton(
-            icon: const SvgIcon(AppIcons.refresh, size: 19),
-            tooltip: '重新加载图片',
-            glassTransparent: true,
-            color: color,
-            onPressed: () => ref.invalidate(provider),
-          ),
-        );
-
-    return ref.watch(provider).when(
-          skipLoadingOnRefresh: false,
-          data: (bytes) => Image.memory(
-            bytes,
-            cacheWidth: cacheWidth,
-            fit: fit,
-            semanticLabel: semanticLabel,
-            excludeFromSemantics: semanticLabel == null,
-            errorBuilder: (_, __, ___) => retry(),
-          ),
-          loading: () => Center(
-            child: AppProgressIndicator.circular(
-              size: 18,
+    final preview = thumbnail;
+    final thumbnailBytes = preview != null && preview != uri
+        ? ref.watch(pixivImageProvider(preview)).valueOrNull
+        : null;
+    final reduceMotion = AppGlassTheme.of(context).reduceMotion;
+    Widget retry() => !showStatus
+        ? const SizedBox.expand()
+        : Center(
+            child: AppIconButton(
+              icon: const SvgIcon(AppIcons.refresh, size: 19),
+              tooltip: '重新加载图片',
+              glassTransparent: true,
               color: color,
-              semanticsLabel: '正在加载图片',
+              onPressed: () => ref.invalidate(provider),
             ),
-          ),
-          error: (_, __) => retry(),
-        );
+          );
+
+    final result = ref.watch(provider);
+    final image = result.when(
+      skipLoadingOnRefresh: false,
+      data: (bytes) => Image.memory(
+        bytes,
+        cacheWidth: cacheWidth,
+        fit: fit,
+        semanticLabel: semanticLabel,
+        excludeFromSemantics: semanticLabel == null,
+        frameBuilder: (context, child, frame, synchronous) {
+          if (synchronous) return child;
+          return AnimatedOpacity(
+            opacity: frame == null ? 0 : 1,
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
+            child: child,
+          );
+        },
+        errorBuilder: (_, __, ___) => retry(),
+      ),
+      loading: () => thumbnailBytes != null || !showStatus
+          ? const SizedBox.expand()
+          : Center(
+              child: AppProgressIndicator.circular(
+                size: 18,
+                color: color,
+                semanticsLabel: '正在加载图片',
+              ),
+            ),
+      error: (_, __) => retry(),
+    );
+    if (thumbnailBytes == null) return image;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.memory(
+          thumbnailBytes,
+          fit: fit,
+          cacheWidth: 480,
+          excludeFromSemantics: true,
+          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+        ),
+        image,
+      ],
+    );
   }
 }

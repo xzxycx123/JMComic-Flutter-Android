@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ItemExtentBuilder;
 
 /// 上下滚动（条漫模式）：纵向连续拼页，按滚动比例估算当前页。
 class ScrollReaderView extends StatelessWidget {
@@ -14,6 +15,9 @@ class ScrollReaderView extends StatelessWidget {
     this.itemCount,
     this.footerExtent = 0,
     this.itemExtent,
+    this.itemExtentBuilder,
+    this.pageAtOffset,
+    this.padding,
   });
 
   final ScrollController controller;
@@ -32,6 +36,12 @@ class ScrollReaderView extends StatelessWidget {
 
   /// PDF 每页占一个视口，使尚未渲染的页面也有确定的滚动位置。
   final double? itemExtent;
+  final ItemExtentBuilder? itemExtentBuilder;
+  final EdgeInsetsGeometry? padding;
+
+  /// Maps known item extents to a one-based position, including the footer
+  /// when the caller gives it a position of its own.
+  final int Function(double pixels)? pageAtOffset;
 
   final IndexedWidgetBuilder itemBuilder;
   final ValueChanged<int> onPageChanged;
@@ -40,7 +50,14 @@ class ScrollReaderView extends StatelessWidget {
   final ScrollPhysics? physics;
 
   bool _onScroll(ScrollNotification notification) {
-    if (notification.metrics.axis != Axis.vertical || total <= 1) return false;
+    if (notification.metrics.axis != Axis.vertical || notification.depth != 0) {
+      return false;
+    }
+    if (pageAtOffset case final resolve?) {
+      onPageChanged(resolve(notification.metrics.pixels));
+      return false;
+    }
+    if (total <= 1) return false;
     final contentExtent = math.max(
       0.0,
       notification.metrics.maxScrollExtent - footerExtent,
@@ -60,6 +77,8 @@ class ScrollReaderView extends StatelessWidget {
         controller: controller,
         itemCount: itemCount ?? total,
         itemExtent: itemExtent,
+        itemExtentBuilder: itemExtentBuilder,
+        padding: padding,
         physics: physics ?? const ClampingScrollPhysics(),
         itemBuilder: (context, index) => itemBuilder(context, index),
       ),

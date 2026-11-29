@@ -35,6 +35,8 @@ void main() {
     AppIcons.search,
     AppIcons.back,
     AppIcons.forward,
+    AppIcons.chevronDown,
+    AppIcons.pixiv,
     AppIcons.close,
     AppIcons.theme,
     AppIcons.bookmark,

@@ -14,11 +14,13 @@ class GlassNavBar extends StatelessWidget {
   const GlassNavBar({
     required this.currentIndex,
     required this.onSelect,
+    this.showPixiv = true,
     super.key,
   });
 
   final int currentIndex;
   final ValueChanged<int> onSelect;
+  final bool showPixiv;
 
   static const List<({String icon, String label})> items =
       <({String icon, String label})>[
@@ -55,17 +57,18 @@ class GlassNavBar extends StatelessWidget {
               child: Row(
                 children: <Widget>[
                   for (var index = 0; index < items.length; index++)
-                    Expanded(
-                      child: _NavItem(
-                        icon: items[index].icon,
-                        label: items[index].label,
-                        selected: index == currentIndex,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          onSelect(index);
-                        },
+                    if (showPixiv || index != 1)
+                      Expanded(
+                        child: _NavItem(
+                          icon: items[index].icon,
+                          label: items[index].label,
+                          selected: index == currentIndex,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            onSelect(index);
+                          },
+                        ),
                       ),
-                    ),
                 ],
               ),
             ),
@@ -81,11 +84,13 @@ class LiquidGlassNavBar extends StatelessWidget {
   const LiquidGlassNavBar({
     required this.currentIndex,
     required this.onSelect,
+    this.showPixiv = true,
     super.key,
   });
 
   final int currentIndex;
   final ValueChanged<int> onSelect;
+  final bool showPixiv;
 
   @override
   Widget build(BuildContext context) {
@@ -93,18 +98,20 @@ class LiquidGlassNavBar extends StatelessWidget {
     final scheme = tokens.scheme;
     return GlassTabBar.bottom(
       tabs: <GlassTab>[
-        for (final item in GlassNavBar.items)
-          GlassTab(
-            icon: SvgIcon(item.icon, size: 22),
-            activeIcon: SvgIcon(item.icon, size: 22),
-            label: item.label,
-            semanticLabel: item.label,
-          ),
+        for (final (index, item) in GlassNavBar.items.indexed)
+          if (showPixiv || index != 1)
+            GlassTab(
+              icon: SvgIcon(item.icon, size: 22),
+              activeIcon: SvgIcon(item.icon, size: 22),
+              label: item.label,
+              semanticLabel: item.label,
+            ),
       ],
-      selectedIndex: currentIndex,
+      selectedIndex:
+          showPixiv || currentIndex == 0 ? currentIndex : currentIndex - 1,
       onTabSelected: (index) {
         HapticFeedback.selectionClick();
-        onSelect(index);
+        onSelect(!showPixiv && index == 1 ? 2 : index);
       },
       iconSize: 22,
       selectedIconColor: tokens.accent,

@@ -165,7 +165,7 @@ class MainActivity : FlutterActivity() {
             StandardMethodCodec.INSTANCE,
             messenger.makeBackgroundTaskQueue(),
         ).setMethodCallHandler { call, result ->
-            if (call.method != "savePng") {
+            if (call.method != "savePng" && call.method != "saveOriginal") {
                 result.notImplemented()
                 return@setMethodCallHandler
             }
@@ -177,7 +177,11 @@ class MainActivity : FlutterActivity() {
                 return@setMethodCallHandler
             }
             try {
-                result.success(saveReaderImage(name, directory, bytes))
+                val mimeType = if (call.method == "savePng") "image/png" else call.argument<String>("mimeType")
+                require(mimeType != null && mimeType in setOf("image/jpeg", "image/png", "image/webp", "image/gif")) {
+                    "不支持的图片格式"
+                }
+                result.success(saveReaderImage(name, directory, bytes, mimeType))
             } catch (error: Exception) {
                 result.error("save_failed", error.message, null)
             }
@@ -264,6 +268,7 @@ class MainActivity : FlutterActivity() {
         name: String,
         directory: String,
         bytes: ByteArray,
+        mimeType: String,
     ): Map<String, String> {
         val segments = directory.split('/')
         require(segments.none { it.isBlank() || it == "." || it == ".." }) { "图片保存目录无效" }
@@ -283,7 +288,7 @@ class MainActivity : FlutterActivity() {
         val relativeDirectory = (listOf(root) + segments.drop(1)).joinToString("/", postfix = "/")
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
             put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDirectory)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }

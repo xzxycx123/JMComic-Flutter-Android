@@ -1,28 +1,299 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import '../../core/network/dio_factory.dart';
+import '../local/pixiv_image_cache.dart';
 import '../models/pixiv_artwork.dart';
 import '../sources/pixiv_api_client.dart';
+import '../sources/pixiv_hibi_client.dart';
+import '../sources/pixiv_image_mirror.dart';
 
 class PixivRepository {
-  const PixivRepository(this._api);
+  const PixivRepository(
+    this._api, {
+    this.source = PixivApiSource.official,
+    this.customBase,
+    this.mirror,
+    this.preferredImageHost = '',
+    this.metadataCooldown,
+    this.cache,
+    this.preferOfficial = false,
+  });
 
   final PixivApiClient _api;
+  final PixivApiSource source;
+  final Uri? customBase;
+  final PixivImageMirror? mirror;
+  final String preferredImageHost;
+  final Map<Uri, DateTime>? metadataCooldown;
+  final PixivImageCache? cache;
+  final bool preferOfficial;
 
   static final RegExp _positiveId = RegExp(r'^[1-9][0-9]*$');
   static final RegExp _restrictedTag = RegExp(
-    r'(^|[\s#])(?:r|ｒ)[\s_‐‑–−ー－-]*(?:1|１)(?:8|８)(?:g|ｇ)?($|[\s#])',
+    r'r[\s_‐‑–—―−ーｰ-]*1[\s_‐‑–—―−ーｰ-]*8|18禁|nsfw|成人向[け]?',
     caseSensitive: false,
   );
 
   static bool isArtworkId(String id) => _positiveId.hasMatch(id);
 
+  List<Uri> get _domestic => {
+        if (customBase case final base?) base,
+        PixivHibiClient.cocomi,
+        PixivHibiClient.viewer,
+      }.toList();
+
+  static final _official = Uri.https('www.pixiv.net', '');
+
+  Future<T> _withMetadata<T>(
+    Future<T> Function() official,
+    Future<T> Function(PixivHibiClient) gateway,
+    CancelToken? token,
+  ) async {
+    final order = switch (source) {
+      PixivApiSource.auto =>
+        preferOfficial ? [_official, ..._domestic] : [..._domestic, _official],
+      PixivApiSource.domestic => _domestic,
+      PixivApiSource.official => [_official],
+      PixivApiSource.pictures => [PixivHibiClient.viewer],
+    };
+    final now = DateTime.now();
+    final ready = order
+        .where((route) => !(metadataCooldown?[route]?.isAfter(now) ?? false))
+        .toList();
+    PixivFailure lastError = PixivFailure.network;
+    for (final route in ready.isEmpty ? order.take(1) : ready) {
+      if (token?.cancelError case final error?) throw error;
+      try {
+        final result = await (route == _official
+            ? official()
+            : gateway(PixivHibiClient(_api, route)));
+        metadataCooldown?.remove(route);
+        return result;
+      } on PixivFailure catch (error) {
+        if (error == PixivFailure.unavailable ||
+            error == PixivFailure.unsupported) {
+          rethrow;
+        }
+        lastError = error;
+        metadataCooldown?[route] =
+            DateTime.now().add(const Duration(seconds: 45));
+      }
+    }
+    throw lastError;
+  }
+
+  Future<List<PixivProbeResult>> probeMetadata({CancelToken? cancelToken}) =>
+      Future.wait(
+        {
+          for (final route in _domestic) route: '国内直连 · ${route.host}',
+          _official: 'Pixiv 官网',
+          PixivHibiClient.viewer: 'pixiv.pictures',
+        }.entries.map((entry) async {
+          const sample = '75081234';
+          final timer = Stopwatch()..start();
+          try {
+            if (entry.key == _official) {
+              await _webDetail(sample, cancelToken);
+            } else {
+              await _loadAppArtwork(
+                PixivHibiClient(_api, entry.key),
+                sample,
+                cancelToken,
+              );
+            }
+            metadataCooldown?.remove(entry.key);
+            return PixivProbeResult(entry.value, timer.elapsed);
+          } on PixivFailure catch (error) {
+            return PixivProbeResult(
+              entry.value,
+              timer.elapsed,
+              failure: error.message,
+            );
+          }
+        }),
+      );
+
+  Future<PixivSearchPage> ranking(
+    PixivRankPeriod period,
+    int page, {
+    CancelToken? cancelToken,
+  }) =>
+      _withMetadata(
+        () => _rankWeb(period, page, cancelToken),
+        (client) async => _appList(
+          await _request(() => client.ranking(period, page, cancelToken)),
+          page,
+        ),
+        cancelToken,
+      );
+
+  Future<PixivSearchPage> authorWorks(
+    String id,
+    int page, {
+    CancelToken? cancelToken,
+  }) {
+    if (!isArtworkId(id)) throw PixivFailure.unavailable;
+    return _withMetadata(
+      () async {
+        final body = _body(
+          await _request(
+            () => _api.author(id, cancelToken: cancelToken),
+          ),
+        );
+        if (body is! Map) throw PixivFailure.invalidResponse;
+        final rows = [
+          for (final group in [body['illusts'], body['manga']])
+            if (group is Map) ...group.values,
+        ];
+        return PixivSearchPage(
+          items: _webHits(rows).where((hit) => hit.authorId == id).toList(),
+          nextPage: null,
+        );
+      },
+      (client) async {
+        final result = _appList(
+          await _request(() => client.author(id, page, cancelToken)),
+          page,
+        );
+        return PixivSearchPage(
+          items: result.items.where((hit) => hit.authorId == id).toList(),
+          nextPage: result.nextPage,
+        );
+      },
+      cancelToken,
+    );
+  }
+
+  Future<PixivSearchPage> _rankWeb(
+    PixivRankPeriod period,
+    int page,
+    CancelToken? token,
+  ) async {
+    final response = await _request(
+      () => _api.ranking(period, page, cancelToken: token),
+    );
+    final rows = response is Map ? response['contents'] : null;
+    if (response is! Map || rows is! List) throw PixivFailure.invalidResponse;
+    // The legacy ranking does not expose xRestrict or sl. Verify both using
+    // detail metadata before displaying any of its thumbnails.
+    final candidates = rows
+        .whereType<Map>()
+        .where((row) {
+          final rating = row['illust_content_type'];
+          return row['is_masked'] == false &&
+              rating is Map &&
+              rating['sexual'] == 0 &&
+              rating['grotesque'] == false &&
+              rating['violent'] == false &&
+              _hasSafeTags(row['tags']);
+        })
+        .take(16)
+        .toList();
+    final items = <PixivSearchHit>[];
+    for (var start = 0; start < candidates.length; start += 4) {
+      final batch = await Future.wait(
+        candidates.skip(start).take(4).map(
+          (row) async {
+            final id = _id(row['illust_id']);
+            if (id == null) return null;
+            final thumbnail = _imageUri(row['url'], id, 0);
+            if (thumbnail == null) return null;
+            try {
+              final detail = await _webDetail(id, token);
+              return PixivSearchHit(
+                id: id,
+                title: detail['title'] as String,
+                author: detail['userName'] as String,
+                thumbnail: thumbnail,
+                tags: _tags(detail['tags']),
+                type: _type(detail['illustType'])!,
+                pageCount: detail['pageCount'] as int,
+                bookmarks: _positive(detail['bookmarkCount']),
+                authorId: _id(detail['userId']),
+              );
+            } on PixivFailure catch (error) {
+              if (error == PixivFailure.unavailable ||
+                  error == PixivFailure.unsupported) {
+                return null;
+              }
+              rethrow;
+            }
+          },
+        ),
+      );
+      items.addAll(batch.whereType<PixivSearchHit>());
+    }
+    final next = _positive(response['next']);
+    return PixivSearchPage(
+      items: List.unmodifiable(items),
+      nextPage: next != null && next > page ? next : null,
+    );
+  }
+
+  static PixivSearchPage _appList(Object? response, int page) {
+    final rows = response is Map ? response['illusts'] : null;
+    if (response is! Map || rows is! List) throw PixivFailure.invalidResponse;
+    final items = <PixivSearchHit>[];
+    for (final row in rows.whereType<Map>()) {
+      if (!_isAppSafe(row)) continue;
+      final id = _id(row['id']);
+      final type = _type(row['type']);
+      final title = row['title'];
+      final user = row['user'];
+      if (id == null || type == null || title is! String || user is! Map) {
+        continue;
+      }
+      final urls = row['image_urls'];
+      final thumbnail = urls is Map ? _imageUri(urls['medium'], id, 0) : null;
+      final author = user['name'];
+      if (thumbnail == null || author is! String) continue;
+      items.add(
+        PixivSearchHit(
+          id: id,
+          title: title,
+          author: author,
+          thumbnail: thumbnail,
+          tags: _tags(row['tags']),
+          type: type,
+          pageCount: _positive(row['page_count']) ?? 1,
+          bookmarks: _positive(row['total_bookmarks']),
+          authorId: _id(user['id']),
+        ),
+      );
+    }
+    return PixivSearchPage(
+      items: List.unmodifiable(items),
+      // Pagination URLs are only a signal. Always build the next request on
+      // the selected base instead of following a URL sent by the gateway.
+      nextPage: response['next_url'] is String &&
+              (response['next_url'] as String).isNotEmpty
+          ? page + 1
+          : null,
+    );
+  }
+
   Future<PixivSearchPage> search(
     String query,
     int page, {
     CancelToken? cancelToken,
-  }) async {
+  }) =>
+      _withMetadata(
+        () => _searchWeb(query, page, cancelToken),
+        (client) async => _appList(
+          await _request(() => client.search(query, page, cancelToken)),
+          page,
+        ),
+        cancelToken,
+      );
+
+  Future<PixivSearchPage> _searchWeb(
+    String query,
+    int page,
+    CancelToken? cancelToken,
+  ) async {
     final body = _body(
       await _request(
         () => _api.search(query, page, cancelToken: cancelToken),
@@ -35,6 +306,13 @@ class PixivRepository {
       throw PixivFailure.invalidResponse;
     }
 
+    return PixivSearchPage(
+      items: _webHits(rows),
+      nextPage: page < lastPage ? page + 1 : null,
+    );
+  }
+
+  static List<PixivSearchHit> _webHits(List rows) {
     final items = <PixivSearchHit>[];
     for (final row in rows) {
       if (row is! Map ||
@@ -61,19 +339,28 @@ class PixivRepository {
           title: title,
           author: author,
           thumbnail: thumbnail,
+          tags: _tags(row['tags']),
+          pageCount: _positive(row['pageCount']) ?? 1,
+          type: _type(row['illustType'])!,
+          bookmarks: _positive(row['bookmarkCount']),
+          authorId: _id(row['userId']),
         ),
       );
     }
-    return PixivSearchPage(
-      items: List.unmodifiable(items),
-      nextPage: page < lastPage ? page + 1 : null,
-    );
+    return List.unmodifiable(items);
   }
 
   Future<PixivArtwork> loadArtwork(
     String id, {
     CancelToken? cancelToken,
-  }) async {
+  }) =>
+      _withMetadata(
+        () => _loadWebArtwork(id, cancelToken),
+        (client) => _loadAppArtwork(client, id, cancelToken),
+        cancelToken,
+      );
+
+  Future<Map> _webDetail(String id, CancelToken? cancelToken) async {
     if (!isArtworkId(id)) throw PixivFailure.unavailable;
     final detail = _body(
       await _request(
@@ -100,12 +387,19 @@ class PixivRepository {
         pageCount < 1) {
       throw PixivFailure.invalidResponse;
     }
+    return detail;
+  }
 
+  Future<PixivArtwork> _loadWebArtwork(
+      String id, CancelToken? cancelToken,) async {
+    final detail = await _webDetail(id, cancelToken);
+    final pageCount = detail['pageCount'];
     final rows = _body(
       await _request(
         () => _api.pages(id, cancelToken: cancelToken),
         unavailableOnAccessError: true,
       ),
+      unavailableOnRejection: true,
     );
     if (rows is! List || rows.length != pageCount) {
       throw PixivFailure.invalidResponse;
@@ -125,18 +419,117 @@ class PixivRepository {
           height <= 0) {
         throw PixivFailure.invalidResponse;
       }
-      pages.add(PixivArtworkPage(image: image, width: width, height: height));
+      pages.add(
+        PixivArtworkPage(
+          image: image,
+          width: width,
+          height: height,
+          thumbnail: _imageUri(urls['small'] ?? urls['thumb_mini'], id, index),
+          original: _imageUri(urls['original'], id, index),
+        ),
+      );
+    }
+    return PixivArtwork(
+      title: detail['title'] as String,
+      author: detail['userName'] as String,
+      pages: List.unmodifiable(pages),
+      tags: _tags(detail['tags']),
+      authorId: _id(detail['userId']),
+      bookmarks: _count(detail['bookmarkCount']),
+      views: _count(detail['viewCount']),
+    );
+  }
+
+  Future<PixivArtwork> _loadAppArtwork(
+    PixivHibiClient client,
+    String id,
+    CancelToken? token,
+  ) async {
+    if (!isArtworkId(id)) throw PixivFailure.unavailable;
+    final response = await _request(
+      () => client.artwork(id, token),
+      unavailableOnAccessError: true,
+    );
+    final detail = response is Map ? response['illust'] : null;
+    if (detail is! Map) throw PixivFailure.invalidResponse;
+    if (!_isAppSafe(detail)) throw PixivFailure.unavailable;
+    if (_type(detail['type']) == null) throw PixivFailure.unsupported;
+    final count = _positive(detail['page_count']);
+    final user = detail['user'];
+    final title = detail['title'];
+    final author = user is Map ? user['name'] : null;
+    final width = _positive(detail['width']);
+    final height = _positive(detail['height']);
+    if (_id(detail['id']) != id ||
+        count == null ||
+        title is! String ||
+        author is! String ||
+        width == null ||
+        height == null) {
+      throw PixivFailure.invalidResponse;
+    }
+    final meta = detail['meta_pages'];
+    if (count > 1 && (meta is! List || meta.length != count)) {
+      throw PixivFailure.invalidResponse;
+    }
+    final single = detail['meta_single_page'];
+    final pages = <PixivArtworkPage>[];
+    for (var index = 0; index < count; index++) {
+      final row = count == 1 ? detail : (meta as List)[index];
+      final urls = row is Map ? row['image_urls'] : null;
+      if (urls is! Map) throw PixivFailure.invalidResponse;
+      final original = _imageUri(
+        count == 1 && single is Map
+            ? single['original_image_url']
+            : urls['original'],
+        id,
+        index,
+      );
+      final image = _imageUri(urls['large'], id, index) ?? original;
+      if (image == null) throw PixivFailure.invalidResponse;
+      pages.add(
+        PixivArtworkPage(
+          image: image,
+          width: _positive(row['width']) ?? width,
+          height: _positive(row['height']) ?? height,
+          thumbnail: _imageUri(urls['medium'], id, index),
+          original: original,
+        ),
+      );
     }
     return PixivArtwork(
       title: title,
       author: author,
       pages: List.unmodifiable(pages),
+      tags: _tags(detail['tags']),
+      authorId: user is Map ? _id(user['id']) : null,
+      bookmarks: _count(detail['total_bookmarks']),
+      views: _count(detail['total_view']),
     );
   }
 
+  static int? _count(Object? value) => value is int && value >= 0 ? value : null;
+
   Future<Uint8List> loadImage(Uri uri, {CancelToken? cancelToken}) async {
-    final bytes =
-        await _request(() => _api.image(uri, cancelToken: cancelToken));
+    if (!PixivApiClient.isArtworkImage(uri)) throw PixivFailure.image;
+    Future<Uint8List> download() => _loadImage(uri, cancelToken);
+    final bytes = await (cache?.load(uri, download) ?? download());
+    if (cancelToken?.cancelError case final error?) throw error;
+    return bytes;
+  }
+
+  Future<Uint8List> _loadImage(Uri uri, CancelToken? cancelToken) async {
+    if (mirror case final mirror?) {
+      return mirror.load(
+        uri,
+        preferredHost: preferredImageHost,
+        cancelToken: cancelToken,
+      );
+    }
+    final bytes = await _request(
+      () => _api.image(uri, cancelToken: cancelToken),
+      networkFailure: PixivFailure.image,
+    );
     if (bytes == null) throw PixivFailure.image;
     return bytes;
   }
@@ -144,24 +537,79 @@ class PixivRepository {
   static bool _isStatic(Map<dynamic, dynamic> item) =>
       item['illustType'] == 0 || item['illustType'] == 1;
 
+  static PixivArtworkType? _type(Object? value) => switch (value) {
+        0 || 'illust' => PixivArtworkType.illustration,
+        1 || 'manga' => PixivArtworkType.manga,
+        _ => null,
+      };
+
+  static String? _id(Object? value) {
+    final text = value is int ? '$value' : value;
+    return text is String && isArtworkId(text) ? text : null;
+  }
+
+  static int? _positive(Object? value) =>
+      value is int && value > 0 ? value : null;
+
+  static bool _isAppSafe(Map item) =>
+      item['x_restrict'] == 0 &&
+      item['sanity_level'] == 2 &&
+      item['restrict'] == 0 &&
+      item['visible'] == true &&
+      item['is_muted'] == false &&
+      (item['is_unlisted'] == null || item['is_unlisted'] == false) &&
+      (item['is_masked'] == null || item['is_masked'] == false) &&
+      (item['is_login_only'] == null || item['is_login_only'] == false) &&
+      (item['location_mask'] == null || item['location_mask'] == false) &&
+      _noRestrictions(item['restriction_attributes']) &&
+      _hasSafeTags(item['tags']);
+
   static bool _isAllAges(Map<dynamic, dynamic> item) {
     final attributes = item['restrictionAttributes'];
     return item['xRestrict'] == 0 &&
         item['sl'] == 2 &&
         item['restrict'] == 0 &&
         item['isUnlisted'] == false &&
-        (attributes == null || (attributes is List && attributes.isEmpty)) &&
+        _noRestrictions(attributes) &&
         _hasSafeTags(item['tags']);
   }
 
+  static bool _noRestrictions(Object? attributes) =>
+      attributes == null || (attributes is List && attributes.isEmpty);
+
+  static Object? _tagEntries(Object? tags) => tags is Map ? tags['tags'] : tags;
+
+  static String? _tag(Object? entry) {
+    final value = entry is Map ? entry['tag'] ?? entry['name'] : entry;
+    return value is String ? value.trim() : null;
+  }
+
+  static List<String> _tags(Object? tags) {
+    final entries = _tagEntries(tags);
+    return entries is List
+        ? List.unmodifiable(entries.map(_tag).whereType<String>())
+        : const [];
+  }
+
   static bool _hasSafeTags(Object? tags) {
-    // 搜索返回标签列表，详情将标签条目包在 tags.tags 内。
-    final entries = tags is Map ? tags['tags'] : tags;
+    final entries = _tagEntries(tags);
     if (entries is! List) return false;
     return entries.every((entry) {
-      final tag = entry is Map ? entry['tag'] : entry;
-      return tag is String && !_restrictedTag.hasMatch(tag.trim());
+      final tag = _tag(entry);
+      final translated = entry is Map ? entry['translated_name'] : null;
+      return tag != null &&
+          !_isRestrictedTag(tag) &&
+          (translated is! String || !_isRestrictedTag(translated));
     });
+  }
+
+  static bool _isRestrictedTag(String tag) {
+    final normalized = String.fromCharCodes(
+      tag.runes.map(
+        (code) => code >= 0xff01 && code <= 0xff5e ? code - 0xfee0 : code,
+      ),
+    );
+    return _restrictedTag.hasMatch(normalized);
   }
 
   static Uri? _imageUri(Object? value, String id, int index) {
@@ -197,11 +645,17 @@ class PixivRepository {
   static Future<T> _request<T>(
     Future<T> Function() request, {
     bool unavailableOnAccessError = false,
+    PixivFailure networkFailure = PixivFailure.network,
   }) async {
     try {
       return await request();
+    } on TimeoutException {
+      throw PixivFailure.timeout;
+    } on FormatException {
+      throw PixivFailure.invalidResponse;
     } on DioException catch (error) {
       if (CancelToken.isCancel(error)) rethrow;
+      if (error.isTimeout) throw PixivFailure.timeout;
       final status = error.response?.statusCode;
       if (status == 429) throw PixivFailure.rateLimited;
       if (unavailableOnAccessError &&
@@ -212,7 +666,7 @@ class PixivRepository {
           (status != null && status >= 300 && status < 400)) {
         throw PixivFailure.invalidResponse;
       }
-      throw PixivFailure.network;
+      throw networkFailure;
     }
   }
 }

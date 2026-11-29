@@ -55,4 +55,30 @@ void main() {
       throwsA(isA<PlatformException>()),
     );
   });
+
+  test('将原图字节和对应的 MIME 类型传给相册保存通道', () async {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async {
+        expect(call.method, 'saveOriginal');
+        expect(call.arguments, {
+          'name': 'Pixiv_42_p0.jpg',
+          'directory': 'Pictures/JMComicDownloader',
+          'bytes': bytes,
+          'mimeType': 'image/jpeg',
+        });
+        return {
+          'name': 'Pixiv_42_p0.jpg',
+          'path': 'Pictures/JMComicDownloader/Pixiv_42_p0.jpg',
+        };
+      },
+    );
+    final saved = await store.saveOriginal(
+      name: 'Pixiv_42_p0.jpg',
+      directory: 'Pictures/JMComicDownloader',
+      bytes: bytes,
+      mimeType: 'image/jpeg',
+    );
+    expect(saved.path, 'Pictures/JMComicDownloader/Pixiv_42_p0.jpg');
+  });
 }

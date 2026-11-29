@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../data/local/settings_store.dart';
 import '../../features/album/album_page.dart';
 import '../../features/auth/login_page.dart';
 import '../../features/collect/collect_page.dart';
@@ -14,7 +15,9 @@ import '../../features/mine/mine_page.dart';
 import '../../features/mine/read_history_page.dart';
 import '../../features/mine/settings_page.dart';
 import '../../features/pdf/pdf_viewer_page.dart';
+import '../../features/pixiv/pixiv_detail_page.dart';
 import '../../features/pixiv/pixiv_page.dart';
+import '../../features/pixiv/pixiv_providers.dart';
 import '../../features/pixiv/pixiv_reader_page.dart';
 import '../../features/reader/reader_mode.dart';
 import '../../features/reader/reader_page.dart';
@@ -28,9 +31,28 @@ import 'app_exit_guard.dart';
 /// 下载与历史不再是 dock 的一档，改从「我的」的二级菜单进入（push 到顶层，返回即回我的）。
 final Provider<GoRouter> goRouterProvider = Provider<GoRouter>((ref) {
   final rootNavigatorKey = GlobalKey<NavigatorState>();
+  final pixivEnabled =
+      settingsProvider.select((settings) => settings.pixivEnabled);
+  final refresh = ValueNotifier(ref.read(pixivEnabled));
+  ref.listen(pixivEnabled, (_, enabled) => refresh.value = enabled);
   final router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/',
+    refreshListenable: refresh,
+    redirect: (_, state) {
+      final path = state.uri.path;
+      if (!refresh.value && (path == '/pixiv' || path.startsWith('/pixiv/'))) {
+        return '/';
+      }
+      if (path == '/pixiv' && state.uri.queryParameters.containsKey('q')) {
+        return state.uri.replace(path: '/pixiv/search').toString();
+      }
+      if (path == '/pixiv/search' &&
+          (state.uri.queryParameters['q'] ?? '').trim().isEmpty) {
+        return '/pixiv';
+      }
+      return null;
+    },
     routes: <RouteBase>[
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => AppExitGuard(
@@ -49,14 +71,46 @@ final Provider<GoRouter> goRouterProvider = Provider<GoRouter>((ref) {
             routes: <RouteBase>[
               GoRoute(
                 path: '/pixiv',
-                builder: (context, state) => const PixivPage(),
+                builder: (context, state) => Consumer(
+                  builder: (context, ref, _) => ref.watch(pixivEnabled)
+                      ? const PixivPage()
+                      : const SizedBox.shrink(),
+                ),
                 routes: <RouteBase>[
+                  GoRoute(
+                    path: 'search',
+                    parentNavigatorKey: rootNavigatorKey,
+                    builder: (context, state) => ProviderScope(
+                      key: state.pageKey,
+                      overrides: [
+                        pixivSearchProvider
+                            .overrideWith(PixivSearchController.new),
+                      ],
+                      child: PixivPage(
+                        query: state.uri.queryParameters['q'],
+                        authorId: state.uri.queryParameters['author'],
+                      ),
+                    ),
+                  ),
                   GoRoute(
                     path: 'artwork/:id',
                     parentNavigatorKey: rootNavigatorKey,
-                    builder: (context, state) => PixivReaderPage(
+                    builder: (context, state) => PixivDetailPage(
                       id: state.pathParameters['id'] ?? '',
                     ),
+                    routes: [
+                      GoRoute(
+                        path: 'read',
+                        parentNavigatorKey: rootNavigatorKey,
+                        builder: (context, state) => PixivReaderPage(
+                          id: state.pathParameters['id'] ?? '',
+                          initialPage: int.tryParse(
+                                state.uri.queryParameters['page'] ?? '',
+                              ) ??
+                              1,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -70,7 +124,11 @@ final Provider<GoRouter> goRouterProvider = Provider<GoRouter>((ref) {
                 routes: <RouteBase>[
                   GoRoute(
                     path: 'settings',
-                    builder: (context, state) => const SettingsPage(),
+                    parentNavigatorKey: rootNavigatorKey,
+                    builder: (context, state) => SettingsPage(
+                      pixivFirst:
+                          state.uri.queryParameters['section'] == 'pixiv',
+                    ),
                   ),
                 ],
               ),
@@ -143,5 +201,6 @@ final Provider<GoRouter> goRouterProvider = Provider<GoRouter>((ref) {
     ],
   );
   ref.onDispose(router.dispose);
+  ref.onDispose(refresh.dispose);
   return router;
 });
