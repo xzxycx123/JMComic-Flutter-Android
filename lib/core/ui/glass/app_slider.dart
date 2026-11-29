@@ -162,9 +162,6 @@ class _AppSliderState extends State<AppSlider> {
                   thumbColor: slider.thumbColor ?? theme.scheme.onPrimary,
                   focusNode: slider.focusNode,
                   autofocus: slider.autofocus,
-                  settings:
-                      theme.control(tint: slider.activeColor, enabled: enabled),
-                  quality: AppGlassTheme.controlQuality,
                   interactionBehavior: theme.reduceMotion
                       ? GlassInteractionBehavior.none
                       : GlassInteractionBehavior.full,

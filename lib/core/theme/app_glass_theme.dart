@@ -47,8 +47,8 @@ class AppGlassTheme {
         lensModel: GlassLensModel.paraxial,
         refractiveIndex: 1.24,
         thickness: 32,
-        blur: 3,
-        frost: 14,
+        blur: 6,
+        frost: 0,
         rimShade: 1,
         rimLight: 1,
       );

@@ -393,16 +393,23 @@ class _PixivPageState extends ConsumerState<PixivPage> {
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(gutter, 2, gutter, 12),
+            padding:
+                EdgeInsets.fromLTRB(gutter, 2, gutter, period == null ? 6 : 12),
             child: period == null
                 ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       const Expanded(
                         child: Text('搜索结果', style: AppTypography.sectionTitle),
                       ),
                       AppButton.text(
+                        height: 30,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
                         onPressed: _backToDiscovery,
-                        child: const Text('返回发现'),
+                        child: const Text('返回发现', style: AppTypography.caption),
                       ),
                     ],
                   )
@@ -448,7 +455,12 @@ class _PixivPageState extends ConsumerState<PixivPage> {
           ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(gutter, 12, gutter, 16),
+            padding: EdgeInsets.fromLTRB(
+              gutter,
+              period != null && _popularTags.isNotEmpty ? 12 : 2,
+              gutter,
+              14,
+            ),
             child: context.isLiquidGlass
                 ? GlassTabBar.inline(
                     tabs: [
@@ -464,8 +476,13 @@ class _PixivPageState extends ConsumerState<PixivPage> {
                     settings: AppGlassTheme.inlineTabTrack(context),
                     indicatorSettings: AppGlassTheme.dockIndicatorLens,
                     indicatorPinchStrength: AppGlassTheme.dockIndicatorPinch,
-                    indicatorExpansion: AppGlassTheme.dockIndicatorExpansion,
-                    innerBlur: 6,
+                    barHeight: 42,
+                    indicatorExpansion: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    innerBlur: 0,
+                    pressScale: 1.0,
                   )
                 : AppSegmentedControl<PixivArtworkType>(
                     segments: [

@@ -76,43 +76,6 @@ final Provider<GoRouter> goRouterProvider = Provider<GoRouter>((ref) {
                       ? const PixivPage()
                       : const SizedBox.shrink(),
                 ),
-                routes: <RouteBase>[
-                  GoRoute(
-                    path: 'search',
-                    parentNavigatorKey: rootNavigatorKey,
-                    builder: (context, state) => ProviderScope(
-                      key: state.pageKey,
-                      overrides: [
-                        pixivSearchProvider
-                            .overrideWith(PixivSearchController.new),
-                      ],
-                      child: PixivPage(
-                        query: state.uri.queryParameters['q'],
-                        authorId: state.uri.queryParameters['author'],
-                      ),
-                    ),
-                  ),
-                  GoRoute(
-                    path: 'artwork/:id',
-                    parentNavigatorKey: rootNavigatorKey,
-                    builder: (context, state) => PixivDetailPage(
-                      id: state.pathParameters['id'] ?? '',
-                    ),
-                    routes: [
-                      GoRoute(
-                        path: 'read',
-                        parentNavigatorKey: rootNavigatorKey,
-                        builder: (context, state) => PixivReaderPage(
-                          id: state.pathParameters['id'] ?? '',
-                          initialPage: int.tryParse(
-                                state.uri.queryParameters['page'] ?? '',
-                              ) ??
-                              1,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
               ),
             ],
           ),
@@ -169,6 +132,37 @@ final Provider<GoRouter> goRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/login',
         builder: (context, state) => const LoginPage(),
+      ),
+      GoRoute(
+        path: '/pixiv/search',
+        builder: (context, state) => ProviderScope(
+          key: state.pageKey,
+          overrides: [
+            pixivSearchProvider.overrideWith(PixivSearchController.new),
+          ],
+          child: PixivPage(
+            query: state.uri.queryParameters['q'],
+            authorId: state.uri.queryParameters['author'],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/pixiv/artwork/:id',
+        builder: (context, state) => PixivDetailPage(
+          id: state.pathParameters['id'] ?? '',
+        ),
+        routes: [
+          GoRoute(
+            path: 'read',
+            builder: (context, state) => PixivReaderPage(
+              id: state.pathParameters['id'] ?? '',
+              initialPage: int.tryParse(
+                    state.uri.queryParameters['page'] ?? '',
+                  ) ??
+                  1,
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: '/search',

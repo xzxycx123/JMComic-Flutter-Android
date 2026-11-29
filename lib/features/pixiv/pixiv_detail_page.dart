@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -90,7 +91,7 @@ class _ArtworkContent extends ConsumerStatefulWidget {
 class _ArtworkContentState extends ConsumerState<_ArtworkContent> {
   bool _saving = false;
 
-  void _read([int page = 1]) => unawaited(
+  void _read(int page) => unawaited(
         context.push<void>(PixivReaderPage.location(widget.id, page: page)),
       );
 
@@ -109,7 +110,9 @@ class _ArtworkContentState extends ConsumerState<_ArtworkContent> {
   }
 
   void _explore(String query, {String? authorId}) {
-    context.go(PixivPage.searchLocation(query, authorId: authorId));
+    unawaited(
+      context.push<void>(PixivPage.searchLocation(query, authorId: authorId)),
+    );
   }
 
   @override
@@ -121,27 +124,13 @@ class _ArtworkContentState extends ConsumerState<_ArtworkContent> {
       bottomNavigationBar: SafeArea(
         top: false,
         minimum: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-        child: Row(
-          children: [
-            Expanded(
-              flex: 3,
-              child: AppButton(
-                onPressed: _read,
-                cornerRadius: AppColors.radiusPill,
-                leadingIcon: const SvgIcon(AppIcons.bookOpen, size: 18),
-                child: const Text('开始阅读'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              flex: 2,
-              child: AppButton.secondary(
-                onPressed: _saving ? null : _save,
-                cornerRadius: AppColors.radiusPill,
-                child: Text(_saving ? '正在保存' : '保存原图'),
-              ),
-            ),
-          ],
+        child: SizedBox(
+          width: double.infinity,
+          child: AppButton.secondary(
+            onPressed: _saving ? null : _save,
+            cornerRadius: AppColors.radiusPill,
+            child: Text(_saving ? '正在保存' : '保存原图'),
+          ),
         ),
       ),
       body: CustomScrollView(
@@ -232,35 +221,85 @@ class _ArtworkContentState extends ConsumerState<_ArtworkContent> {
               ),
             ),
           ),
-          if (artwork.pages.length > 1)
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              sliver: SliverGrid.builder(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 140,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                ),
-                itemCount: artwork.pages.length,
-                itemBuilder: (context, index) {
-                  final page = artwork.pages[index];
-                  final radius = BorderRadius.circular(AppColors.radiusCard);
-                  return Material(
-                    color: scheme.surfaceContainer,
-                    borderRadius: radius,
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () => _read(index + 1),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          PixivImage(
-                            uri: page.thumbnail ?? page.image,
-                            fit: BoxFit.cover,
-                          ),
-                          PositionedDirectional(
-                            end: 6,
-                            bottom: 6,
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            sliver: SliverList.separated(
+              itemCount: artwork.pages.length,
+              separatorBuilder: (context, index) => const SizedBox(height: 12),
+              itemBuilder: (context, index) => _DetailPageImage(
+                page: artwork.pages[index],
+                pageNumber: index + 1,
+                showPageNumber: artwork.pages.length > 1,
+                onTap: () => _read(index + 1),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailPageImage extends StatelessWidget {
+  const _DetailPageImage({
+    required this.page,
+    required this.pageNumber,
+    required this.showPageNumber,
+    required this.onTap,
+  });
+
+  final PixivArtworkPage page;
+  final int pageNumber;
+  final bool showPageNumber;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.surfaceContainer;
+    final label = '第 $pageNumber 页';
+    final aspectRatio =
+        page.width > 0 && page.height > 0 ? page.width / page.height : 1.0;
+    final maxHeight =
+        (MediaQuery.sizeOf(context).height * .78).clamp(320.0, 920.0);
+    final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = math.min(constraints.maxWidth, 720.0);
+        final width = math.min(maxWidth, maxHeight * aspectRatio);
+        final height = width / aspectRatio;
+        final displayCacheWidth =
+            (width * devicePixelRatio * 2).ceil().clamp(1, 2400);
+        final cacheWidth = page.width > 0
+            ? math.min(page.width, displayCacheWidth)
+            : displayCacheWidth;
+        return Center(
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: Material(
+              color: color,
+              borderRadius: BorderRadius.circular(AppColors.radiusCard),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    PixivImage(
+                      uri: page.image,
+                      thumbnail: page.thumbnail,
+                      fit: BoxFit.contain,
+                      semanticLabel: label,
+                      cacheWidth: cacheWidth,
+                    ),
+                    if (showPageNumber)
+                      PositionedDirectional(
+                        start: 6,
+                        end: 6,
+                        bottom: 6,
+                        child: Align(
+                          alignment: AlignmentDirectional.bottomEnd,
+                          child: ExcludeSemantics(
                             child: DecoratedBox(
                               decoration: BoxDecoration(
                                 color: Colors.black87,
@@ -273,22 +312,24 @@ class _ArtworkContentState extends ConsumerState<_ArtworkContent> {
                                   vertical: 3,
                                 ),
                                 child: Text(
-                                  '第 ${index + 1} 页',
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: AppTypography.caption
                                       .copyWith(color: Colors.white),
                                 ),
                               ),
                             ),
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                  ],
+                ),
               ),
             ),
-        ],
-      ),
+          ),
+        );
+      },
     );
   }
 }
