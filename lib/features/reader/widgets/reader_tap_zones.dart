@@ -57,24 +57,6 @@ class ReaderTapZones extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (respectChildTaps) {
-      return LayoutBuilder(
-        builder: (context, constraints) => GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: !enabled
-              ? null
-              : (details) => switch (readerTapZoneAt(
-                    details.localPosition.dx,
-                    constraints.maxWidth,
-                  )) {
-                    ReaderTapZone.previous => onPrevious(),
-                    ReaderTapZone.hud => onToggleHud(),
-                    ReaderTapZone.next => onNext(),
-                  },
-          child: child,
-        ),
-      );
-    }
     final zones = Row(
       children: <Widget>[
         Expanded(
@@ -102,12 +84,28 @@ class ReaderTapZones extends StatelessWidget {
       ],
     );
 
-    return Stack(
-      fit: StackFit.expand,
-      children: <Widget>[
-        child,
-        Positioned.fill(child: zones),
-      ],
+    // 失败与加载状态切换时保留同一个 PageView，避免重建后跳回初始页。
+    return LayoutBuilder(
+      builder: (context, constraints) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: !respectChildTaps || !enabled
+            ? null
+            : (details) => switch (readerTapZoneAt(
+                  details.localPosition.dx,
+                  constraints.maxWidth,
+                )) {
+                  ReaderTapZone.previous => onPrevious(),
+                  ReaderTapZone.hud => onToggleHud(),
+                  ReaderTapZone.next => onNext(),
+                },
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            child,
+            if (!respectChildTaps) Positioned.fill(child: zones),
+          ],
+        ),
+      ),
     );
   }
 }

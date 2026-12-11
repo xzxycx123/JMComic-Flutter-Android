@@ -43,7 +43,7 @@ class GlassNavBar extends StatelessWidget {
             child: Container(
               height: 64,
               decoration: BoxDecoration(
-                color: scheme.surface.withValues(alpha: 0.72),
+                color: scheme.surface.withValues(alpha: .96),
                 borderRadius: BorderRadius.circular(AppColors.radiusPill),
                 border: Border.all(color: scheme.outline),
                 boxShadow: <BoxShadow>[
@@ -113,11 +113,12 @@ class LiquidGlassNavBar extends StatelessWidget {
         HapticFeedback.selectionClick();
         onSelect(!showPixiv && index == 1 ? 2 : index);
       },
+      settings: tokens.dock(context),
       iconSize: 22,
       selectedIconColor: tokens.accent,
-      unselectedIconColor: scheme.onSurfaceVariant,
+      unselectedIconColor: scheme.onSurface,
       selectedLabelColor: tokens.accent,
-      unselectedLabelColor: scheme.onSurfaceVariant,
+      unselectedLabelColor: scheme.onSurface,
       selectedLabelStyle: AppTypography.micro.copyWith(
         inherit: false,
         color: tokens.accent,
@@ -126,7 +127,7 @@ class LiquidGlassNavBar extends StatelessWidget {
       ),
       unselectedLabelStyle: AppTypography.micro.copyWith(
         inherit: false,
-        color: scheme.onSurfaceVariant,
+        color: scheme.onSurface,
         decoration: TextDecoration.none,
       ),
       indicatorColor: tokens.selection,

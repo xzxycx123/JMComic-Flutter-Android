@@ -25,9 +25,11 @@ void main() {
 
     expect(await session.load(first, download), [1, 2, 3]);
     expect(await session.load(first, download), [1, 2, 3]);
+    await session.pendingWrites;
     expect(await cache().load(first, download), [1, 2, 3]);
     expect(requests, 1);
     await session.load(second, download);
+    await session.pendingWrites;
     expect(await directory.list().length, 1);
     expect(requests, 2);
   });
@@ -50,5 +52,6 @@ void main() {
     expect(await result, [1]);
     expect(await directory.exists(), isFalse);
     expect(await cache.load(uri, () async => Uint8List.fromList([2])), [2]);
+    await cache.pendingWrites;
   });
 }

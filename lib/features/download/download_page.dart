@@ -58,7 +58,7 @@ class _DownloadPageState extends ConsumerState<DownloadPage> {
       AppToast.show(context, parts.join(' · '), duration: duration);
     } catch (error) {
       if (!mounted) return;
-      AppToast.show(context, '加入队列失败：$error', duration: duration);
+      AppToast.showError(context, '加入队列失败', error, duration: duration);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

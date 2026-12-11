@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import '../../core/utils/logger.dart';
+import '../models/pixiv_artwork.dart';
 
 /// 原生侧小能力（`jm_comic/app` 通道）。
 ///
@@ -12,6 +13,9 @@ class AppPlatformChannel {
       : _channel = channel ?? const MethodChannel('jm_comic/app');
 
   final MethodChannel _channel;
+
+  static const pixivViewerSettingsUrl =
+      'https://pxve.cc/setting/contents_display';
 
   /// 安装包 versionName；取不到返回 null（调用方回落到 `AppConfig.appVersion`）。
   Future<String?> versionName() async {
@@ -42,5 +46,19 @@ class AppPlatformChannel {
       Log.i('打开链接失败：$error');
       return false;
     }
+  }
+
+  Future<PixivContentLevel?> openPixivViewerSettings(
+      {required bool dark}) async {
+    final level = await _channel.invokeMethod<int>(
+      'openPixivViewerSettings',
+      {'dark': dark},
+    );
+    return switch (level) {
+      0 => PixivContentLevel.allAges,
+      1 => PixivContentLevel.r18,
+      2 => PixivContentLevel.r18g,
+      _ => null,
+    };
   }
 }

@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/icons/app_icons.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/ui/error_log.dart';
 import '../../core/ui/glass/app_glass.dart';
 import '../../data/local/settings_store.dart';
 import '../../data/models/account_session.dart';
@@ -80,7 +81,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final session = async.valueOrNull;
     if (session == null || !session.isLoggedIn) {
       setState(() => _busy = false);
-      await _showFailureDialog(_failureMessage(async));
+      await _showFailureDialog(async.error);
       return;
     }
 
@@ -101,15 +102,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
-  String _failureMessage(AsyncValue<AccountSession> async) {
-    final error = async.error;
-    if (error == null) return '登录失败，请稍后再试';
-    if (error is JmContentException) return error.message;
-    if (error is JmApiException) return '网络异常：${error.message}';
-    return '$error';
-  }
-
-  Future<void> _showFailureDialog(String message) async {
+  Future<void> _showFailureDialog(Object? error) async {
+    final message = error is JmContentException
+        ? error.message
+        : '暂时无法登录，请稍后再试';
     final hint = message.contains('密码') || message.contains('用户名')
         ? '检查一下用户名大小写，密码不要带全角字符。'
         : message.contains('频繁')
@@ -139,6 +135,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               style:
                   AppTypography.micro.copyWith(color: scheme.onSurfaceVariant),
             ),
+            if (error != null && error is! JmContentException)
+              ErrorLogButton(error),
           ],
         );
       },
@@ -169,13 +167,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            if (report == null)
+            if (report == null) ...[
               Text(
-                '登录成功，但收藏同步没有完成${syncError == null ? '' : '：$syncError'}\n'
+                '登录成功，但收藏同步没有完成。\n'
                 '可以稍后到「我的收藏」右上角手动同步。',
                 style: AppTypography.body.copyWith(color: scheme.onSurface),
-              )
-            else ...<Widget>[
+              ),
+              if (syncError != null) ErrorLogButton(syncError),
+            ] else ...<Widget>[
               Text(
                 '云端 ${report.serverCount} 本 · 拉回 ${report.addedToLocal} 本 · 上传 ${report.pushed} 本',
                 style: AppTypography.body.copyWith(color: scheme.onSurface),

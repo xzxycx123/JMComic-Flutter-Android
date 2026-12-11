@@ -78,10 +78,11 @@ class ReaderPageLoader {
     if (_disposed || total <= 0) return;
     final target = page.clamp(1, total).toInt();
     if (_bytes.containsKey(target)) return;
-    _failed.remove(target);
+    final retrying = _failed.remove(target);
     if (_inFlight.contains(target)) return;
     _queued.add(target);
     _pump();
+    if (retrying) onChanged();
   }
 
   /// 切换分流后清空（旧线路的字节全部作废），按当前焦点重新排队。

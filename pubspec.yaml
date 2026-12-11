@@ -1,7 +1,7 @@
 name: jm_comic
-description: JMComic 首页浏览 + 本地下载客户端
+description: Comic Viewer，浏览、收藏和离线阅读漫画。
 publish_to: 'none'
-version: 0.5.1+17
+version: 0.5.2+18
 
 environment:
   sdk: ^3.5.0

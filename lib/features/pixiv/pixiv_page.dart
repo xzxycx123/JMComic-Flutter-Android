@@ -16,6 +16,7 @@ import '../../data/models/pixiv_artwork.dart';
 import 'pixiv_image.dart';
 import 'pixiv_input.dart';
 import 'pixiv_providers.dart';
+import 'pixiv_rating_badge.dart';
 import 'pixiv_save.dart';
 
 class PixivPage extends ConsumerStatefulWidget {
@@ -52,7 +53,7 @@ class _PixivPageState extends ConsumerState<PixivPage> {
       if (widget.query != null) {
         _applyLinkedQuery();
       } else {
-        unawaited(ref.read(pixivSearchProvider.notifier).discover(_period));
+        _loadRank(_period);
       }
     });
   }
@@ -99,7 +100,22 @@ class _PixivPageState extends ConsumerState<PixivPage> {
     _input.clear();
     if (_invalidInput) setState(() => _invalidInput = false);
     if (_results.hasClients) _results.jumpTo(0);
-    unawaited(ref.read(pixivSearchProvider.notifier).discover(period));
+    _loadRank(period);
+  }
+
+  Iterable<PixivRankPeriod> _shortcuts(PixivContentLevel level) sync* {
+    if (level == PixivContentLevel.allAges) return;
+    yield PixivRankPeriod.daily;
+    yield PixivRankPeriod.dailyR18;
+    if (level == PixivContentLevel.r18g) yield PixivRankPeriod.weeklyR18g;
+  }
+
+  void _loadRank(PixivRankPeriod period) {
+    final level = ref.read(settingsProvider).pixivContent;
+    unawaited(ref.read(pixivSearchProvider.notifier).discover(period,
+        usePreview: TickerMode.of(context) &&
+            (_shortcuts(level).contains(period) ||
+                period == PixivRankPeriod.weeklyR18)));
   }
 
   void _submit(String text) {
@@ -141,6 +157,8 @@ class _PixivPageState extends ConsumerState<PixivPage> {
   }
 
   Widget _rankPicker(BuildContext context, PixivRankPeriod period) {
+    final level = ref.read(settingsProvider).pixivContent;
+    final options = PixivRankPeriod.values.where((p) => p.availableFor(level));
     if (!context.isLiquidGlass) {
       return AppButton.text(
         style: TextButton.styleFrom(
@@ -152,10 +170,12 @@ class _PixivPageState extends ConsumerState<PixivPage> {
         onPressed: () async {
           final selected = await AppSheet.show<PixivRankPeriod>(
             context: context,
-            builder: (sheet) => Column(
-              mainAxisSize: MainAxisSize.min,
+            useRootNavigator: true,
+            builder: (sheet) => ListView(
+              primary: false,
+              shrinkWrap: true,
               children: [
-                for (final option in PixivRankPeriod.values)
+                for (final option in options)
                   AppListTile(
                     key: ValueKey(option),
                     title: Text(option.label),
@@ -197,7 +217,7 @@ class _PixivPageState extends ConsumerState<PixivPage> {
       morphSpeed: theme.reduceMotion ? MorphSpeed.instant : MorphSpeed.normal,
       enableContinuousSwipe: false,
       items: [
-        for (final option in PixivRankPeriod.values)
+        for (final option in options)
           GlassMenuItem(
             key: ValueKey(option),
             title: option.label,
@@ -217,8 +237,27 @@ class _PixivPageState extends ConsumerState<PixivPage> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(pixivSearchProvider);
-    final source = ref
-        .watch(settingsProvider.select((settings) => settings.pixivApiSource));
+    final level = ref.watch(settingsProvider.select((s) => s.pixivContent));
+    if (widget.query == null && TickerMode.of(context)) {
+      final current = state.period ?? _period;
+      for (final rank in [
+        ..._shortcuts(level),
+        if (current.rating == PixivContentLevel.r18 &&
+            current.availableFor(level))
+          PixivRankPeriod.weeklyR18,
+      ]) {
+        ref.watch(pixivFirstRankProvider(rank).future);
+        if (rank != current &&
+            !state.loading &&
+            state.items.isNotEmpty &&
+            rank.rating != PixivContentLevel.allAges) {
+          ref.watch(pixivRankPreviewProvider(rank));
+        }
+      }
+    }
+    final source = level == PixivContentLevel.allAges
+        ? ref.watch(settingsProvider.select((s) => s.pixivApiSource))
+        : PixivApiSource.pictures;
     ref.listen(pixivSearchProvider, (_, next) {
       if (next.period == null || next.items.isEmpty || next.loading) return;
       final counts = <String, int>{};
@@ -232,12 +271,19 @@ class _PixivPageState extends ConsumerState<PixivPage> {
       _popularTags = sorted.take(12).toList();
     });
     ref.listen(
-        settingsProvider.select((s) => (s.pixivApiSource, s.pixivMetadataBase)),
-        (_, __) {
+        settingsProvider.select(
+            (s) => (s.pixivApiSource, s.pixivMetadataBase, s.pixivContent)),
+        (previous, next) {
+      if (previous?.$3 != next.$3) {
+        _popularTags = const [];
+        ref.invalidate(pixivSearchProvider);
+      }
       final current = ref.read(pixivSearchProvider);
-      if (current.period case final period?) {
-        _discover(period);
-      } else if (widget.query != null) {
+      if (widget.query == null) {
+        final period = current.period ?? _period;
+        _discover(
+            period.availableFor(next.$3) ? period : PixivRankPeriod.daily);
+      } else {
         _applyLinkedQuery();
       }
     });
@@ -274,11 +320,17 @@ class _PixivPageState extends ConsumerState<PixivPage> {
                           height: 26,
                         ),
                         const SizedBox(width: 8),
-                        const Text('Pixiv', style: AppTypography.wordmark),
+                        Text(
+                          'Pixiv',
+                          style: AppTypography.wordmark.copyWith(
+                            color: widget.query == null ? scheme.primary : null,
+                          ),
+                        ),
                         const Spacer(),
                         AppIconButton(
                           icon: const SvgIcon(AppIcons.settings, size: 18),
                           tooltip: 'Pixiv 线路：${source.label}',
+                          color: widget.query == null ? scheme.primary : null,
                           glassTransparent: true,
                           onPressed: () =>
                               context.push('/mine/settings?section=pixiv'),
@@ -310,6 +362,7 @@ class _PixivPageState extends ConsumerState<PixivPage> {
                           AppIconButton(
                             icon: const SvgIcon(AppIcons.search, size: 20),
                             tooltip: '搜索或打开作品',
+                            color: widget.query == null ? scheme.primary : null,
                             glassTransparent: true,
                             onPressed: () => _submit(_input.text),
                           ),
@@ -329,8 +382,8 @@ class _PixivPageState extends ConsumerState<PixivPage> {
               ),
               Expanded(
                 child: LayoutBuilder(
-                  builder: (context, constraints) =>
-                      _buildResults(context, state, constraints.maxWidth),
+                  builder: (context, constraints) => _buildResults(
+                      context, state, constraints.maxWidth, level),
                 ),
               ),
             ],
@@ -353,6 +406,7 @@ class _PixivPageState extends ConsumerState<PixivPage> {
     BuildContext context,
     PixivSearchState state,
     double width,
+    PixivContentLevel level,
   ) {
     const gutter = 16.0;
     const spacing = 12.0;
@@ -362,6 +416,8 @@ class _PixivPageState extends ConsumerState<PixivPage> {
     final textHeight = text.scale(13) * 1.32 + text.scale(12) * 1.4 + 22;
     final scheme = Theme.of(context).colorScheme;
     final period = widget.query == null ? state.period ?? _period : null;
+    final showTags = period != null &&
+        (_popularTags.isNotEmpty || level != PixivContentLevel.allAges);
     final items = _type == PixivArtworkType.all
         ? state.items
         : state.items.where((item) => item.type == _type).toList();
@@ -424,7 +480,7 @@ class _PixivPageState extends ConsumerState<PixivPage> {
                   ),
           ),
         ),
-        if (_popularTags.isNotEmpty && period != null)
+        if (showTags)
           SliverToBoxAdapter(
             child: SizedBox(
               height: MediaQuery.textScalerOf(context).scale(36),
@@ -433,22 +489,40 @@ class _PixivPageState extends ConsumerState<PixivPage> {
                 scrollDirection: Axis.horizontal,
                 clipBehavior: context.isLiquidGlass ? Clip.none : Clip.hardEdge,
                 children: [
-                  for (final tag in _popularTags)
+                  for (final rank in _shortcuts(level))
                     Padding(
                       padding: const EdgeInsetsDirectional.only(end: 8),
                       child: Center(
                         child: AppChip(
                           kind: AppChipKind.choice,
-                          label: Text(tag, style: AppTypography.caption),
+                          label: Text(rank.rating.label,
+                              style: AppTypography.caption),
+                          selected: period.rating == rank.rating,
                           cornerRadius: AppColors.radiusPill,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 4,
-                          ),
-                          onTap: () => _searchFor(tag),
+                              horizontal: 12, vertical: 4),
+                          onTap: () => _discover(rank),
                         ),
                       ),
                     ),
+                  for (final tag in _popularTags)
+                    if (!RegExp(r'^R-?18G?$', caseSensitive: false)
+                        .hasMatch(tag))
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: Center(
+                          child: AppChip(
+                            kind: AppChipKind.choice,
+                            label: Text(tag, style: AppTypography.caption),
+                            cornerRadius: AppColors.radiusPill,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            onTap: () => _searchFor(tag),
+                          ),
+                        ),
+                      ),
                 ],
               ),
             ),
@@ -457,32 +531,22 @@ class _PixivPageState extends ConsumerState<PixivPage> {
           child: Padding(
             padding: EdgeInsets.fromLTRB(
               gutter,
-              period != null && _popularTags.isNotEmpty ? 12 : 2,
+              showTags ? 12 : 2,
               gutter,
               14,
             ),
             child: context.isLiquidGlass
-                ? GlassTabBar.inline(
-                    tabs: [
+                ? GlassSegmentedControl(
+                    segments: [
                       for (final type in PixivArtworkType.values)
-                        GlassTab(label: type.label),
+                        GlassSegment(label: type.label),
                     ],
                     selectedIndex: _type.index,
-                    onTabSelected: (index) => setState(
-                      () => _type = PixivArtworkType.values[index],
-                    ),
+                    onSegmentSelected: (index) {
+                      final type = PixivArtworkType.values[index];
+                      if (_type != type) setState(() => _type = type);
+                    },
                     quality: GlassQuality.premium,
-                    backgroundQuality: GlassQuality.premium,
-                    settings: AppGlassTheme.inlineTabTrack(context),
-                    indicatorSettings: AppGlassTheme.dockIndicatorLens,
-                    indicatorPinchStrength: AppGlassTheme.dockIndicatorPinch,
-                    barHeight: 42,
-                    indicatorExpansion: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    innerBlur: 0,
-                    pressScale: 1.0,
                   )
                 : AppSegmentedControl<PixivArtworkType>(
                     segments: [
@@ -645,6 +709,12 @@ class _ResultTile extends StatelessWidget {
                     color: scheme.surfaceContainerHigh,
                     child: preview(),
                   ),
+                  if (item.rating != PixivContentLevel.allAges)
+                    PositionedDirectional(
+                      start: 6,
+                      bottom: 6,
+                      child: PixivRatingBadge(item.rating),
+                    ),
                   if (item.pageCount > 1 || item.bookmarks != null)
                     PositionedDirectional(
                       end: 6,
@@ -733,8 +803,10 @@ class _ResultTile extends StatelessWidget {
       onLongPress: () async {
         final action = await AppSheet.show<VoidCallback>(
           context: context,
-          builder: (sheet) => Column(
-            mainAxisSize: MainAxisSize.min,
+          useRootNavigator: true,
+          builder: (sheet) => ListView(
+            primary: false,
+            shrinkWrap: true,
             children: [
               for (final (label, icon, run) in actions)
                 AppListTile(

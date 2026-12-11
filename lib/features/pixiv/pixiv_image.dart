@@ -46,6 +46,7 @@ class PixivImage extends ConsumerWidget {
           );
 
     final result = ref.watch(provider);
+    final showProgress = showStatus && (thumbnailBytes == null || result.isRefreshing);
     final image = result.when(
       skipLoadingOnRefresh: false,
       data: (bytes) => Image.memory(
@@ -66,7 +67,7 @@ class PixivImage extends ConsumerWidget {
         },
         errorBuilder: (_, __, ___) => retry(),
       ),
-      loading: () => thumbnailBytes != null || !showStatus
+      loading: () => !showProgress
           ? const SizedBox.expand()
           : Center(
               child: AppProgressIndicator.circular(

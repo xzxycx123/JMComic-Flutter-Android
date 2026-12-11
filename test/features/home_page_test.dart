@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_comic/core/di/providers.dart';
+import 'package:jm_comic/data/models/home_feed.dart';
+import 'package:jm_comic/data/models/jm_album_summary.dart';
 import 'package:jm_comic/data/repositories/home_repository.dart';
 import 'package:jm_comic/features/home/home_page.dart';
 import 'package:jm_comic/features/home/widgets/album_card.dart';
@@ -52,6 +54,53 @@ void main() {
     expect(find.byType(AlbumCard), findsAtLeastNWidgets(3));
     // 轮播首条标题来自 promote fixture
     expect(find.textContaining('轉生到不認識的世界'), findsWidgets);
+  });
+
+  testWidgets('首页轮播点与双行标题分开，只有一张时隐藏', (tester) async {
+    const title = '轮播第一行\n轮播第二行';
+    const banners = [
+      PromoteBanner(
+        album: JmAlbumSummary(id: '1', title: title),
+        moduleTitle: '推荐',
+      ),
+      PromoteBanner(
+        album: JmAlbumSummary(id: '2', title: '下一张'),
+        moduleTitle: '更新',
+      ),
+    ];
+    Future<void> showBanners(int count) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            jmApiProvider.overrideWithValue(FakeJmApi()),
+            jmBootstrapProvider.overrideWith((ref) async => FakeJmApi()),
+          ],
+          child: MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 360,
+                child: HeroBanner(banners: banners.take(count).toList()),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _pumpFrames(tester);
+    }
+
+    final dots = find.descendant(
+      of: find.byType(HeroBanner),
+      matching: find.byType(AnimatedContainer),
+    );
+    await showBanners(2);
+    expect(dots, findsNWidgets(2));
+    expect(
+      tester.getTopLeft(dots.first).dy -
+          tester.getBottomLeft(find.text(title)).dy,
+      greaterThanOrEqualTo(8),
+    );
+    await showBanners(1);
+    expect(dots, findsNothing);
   });
 
   testWidgets('分类条渲染 10 个顶层分类', (tester) async {

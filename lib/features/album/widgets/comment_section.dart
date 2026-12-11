@@ -11,6 +11,7 @@ import '../../../core/icons/app_icons.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/ui/app_toast.dart';
+import '../../../core/ui/error_log.dart';
 import '../../../core/ui/glass/app_glass.dart';
 import '../../../data/models/jm_comment.dart';
 import '../../../data/sources/jm_api_client.dart';
@@ -54,6 +55,7 @@ class _CommentSectionState extends ConsumerState<CommentSection> {
     final scheme = Theme.of(context).colorScheme;
     final async = ref.watch(albumCommentsProvider(widget.albumId));
     final state = async.valueOrNull;
+    final error = async.error ?? state?.error;
     final total = (state?.total ?? 0) > 0 ? state!.total : widget.totalHint;
     // 过滤只作用于展示：服务端列表与 total 原样保留。
     final allItems = state?.items ?? const <JmComment>[];
@@ -73,7 +75,7 @@ class _CommentSectionState extends ConsumerState<CommentSection> {
             onDone: () => setState(() => _expanded = true),
           ),
         ),
-        if (async.isLoading)
+        if (async.isLoading || state?.loading == true)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 14),
             child: Center(
@@ -84,31 +86,26 @@ class _CommentSectionState extends ConsumerState<CommentSection> {
               ),
             ),
           )
-        else if (async.hasError)
+        else if (error != null && allItems.isEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Row(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
               children: <Widget>[
-                IconTheme(
-                  data: IconThemeData(color: scheme.onSurfaceVariant),
-                  child: const SvgIcon(AppIcons.alert, size: 16),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '评论加载失败：${async.error}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.caption
-                        .copyWith(color: scheme.onSurfaceVariant),
-                  ),
+                Text(
+                  '评论加载失败',
+                  style: AppTypography.caption
+                      .copyWith(color: scheme.onSurfaceVariant),
                 ),
                 AppButton.text(
-                  onPressed: () => ref
-                      .read(albumCommentsProvider(widget.albumId).notifier)
-                      .refresh(),
+                  onPressed: () {
+                    retryFailedBootstrap(ref);
+                    ref.invalidate(albumCommentsProvider(widget.albumId));
+                  },
                   child: const Text('重试'),
                 ),
+                ErrorLogButton(error),
               ],
             ),
           )
@@ -179,14 +176,7 @@ class _CommentSectionState extends ConsumerState<CommentSection> {
               ),
             ),
         ],
-        if (state != null && state.error != null && !async.hasError)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text(
-              state.error!,
-              style: AppTypography.micro.copyWith(color: scheme.error),
-            ),
-          ),
+        if (error != null && allItems.isNotEmpty) ErrorLogButton(error),
       ],
     );
   }
@@ -243,7 +233,7 @@ void sendCommentOptimistically(
         .read(albumCommentsProvider(albumId).notifier)
         .post(draft.content, spoiler: draft.spoiler, parentId: parentId)
         .catchError((Object error) {
-      if (context.mounted) AppToast.show(context, '发送失败：$error');
+      if (context.mounted) AppToast.showError(context, '发送失败', error);
       return '';
     }),
   );

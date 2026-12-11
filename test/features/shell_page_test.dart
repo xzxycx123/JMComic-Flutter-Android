@@ -108,6 +108,34 @@ void main() {
     await _pumpFrames(tester, frames: 12);
     expect(find.byType(SettingsPage), findsOneWidget);
     expect(find.byType(GlassNavBar), findsNothing);
+    final settingsList = find.descendant(
+      of: find.byType(SettingsPage),
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(
+      find.text('第三方开源许可'),
+      300,
+      scrollable: settingsList.first,
+    );
+    await _pumpFrames(tester);
+    expect(find.textContaining('排障'), findsNothing);
+    await tester.tap(find.text('开源许可'));
+    await _pumpFrames(tester);
+    expect(find.text('GNU GPL v3.0'), findsOneWidget);
+    expect(find.textContaining('GNU GENERAL PUBLIC LICENSE'), findsOneWidget);
+    await tester.tap(find.text('知道了'));
+    await _pumpFrames(tester);
+    await tester.tap(find.text('第三方开源许可'));
+    await _pumpFrames(tester);
+    expect(find.byType(LicensePage), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await _pumpFrames(tester);
+    await tester.tap(find.text('关于 Comic Viewer'));
+    await _pumpFrames(tester, frames: 12);
+    expect(find.text('项目主页'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回').hitTestable());
+    await _pumpFrames(tester, frames: 12);
+    expect(find.byType(SettingsPage), findsOneWidget);
     await tester.tap(find.byTooltip('返回'));
     await _pumpFrames(tester, frames: 12);
     expect(find.byType(GlassNavBar), findsOneWidget);
@@ -153,7 +181,7 @@ void main() {
     await tester
         .tapAt(Offset(barRect.left + barRect.width * 0.25, barRect.center.dy));
     await _pumpFrames(tester, frames: 12);
-    expect(find.text('JMComic'), findsWidgets);
+    expect(find.text('Comic Viewer'), findsWidgets);
   });
 
   testWidgets('下载页没有上一页时，两秒内返回两次才退出', (tester) async {

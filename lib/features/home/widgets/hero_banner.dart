@@ -41,14 +41,13 @@ class _ModuleBadge extends StatelessWidget {
 class _PageDots extends StatelessWidget {
   const _PageDots({required this.count, required this.current});
 
+  static const double height = 5;
   final int count;
   final int current;
 
   @override
   Widget build(BuildContext context) {
-    final glass = context.isLiquidGlass;
-    final ink = glass ? Theme.of(context).colorScheme.onSurface : Colors.white;
-    final reducedMotion = glass && MediaQuery.disableAnimationsOf(context);
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: List<Widget>.generate(count, (index) {
@@ -57,10 +56,10 @@ class _PageDots extends StatelessWidget {
           duration:
               reducedMotion ? Duration.zero : const Duration(milliseconds: 220),
           margin: const EdgeInsets.symmetric(horizontal: 3),
-          width: active ? 18 : 6,
-          height: 6,
+          width: active ? 15 : height,
+          height: height,
           decoration: BoxDecoration(
-            color: active ? ink : ink.withValues(alpha: 0.5),
+            color: active ? Colors.white : Colors.white54,
             borderRadius: BorderRadius.circular(AppColors.radiusPill),
           ),
         );
@@ -130,6 +129,9 @@ class _HeroBannerState extends State<HeroBanner> {
   @override
   Widget build(BuildContext context) {
     if (widget.banners.isEmpty) return const SizedBox.shrink();
+    final showDots = widget.banners.length > 1;
+    const dotsBottom = 10.0;
+    const titleGap = 8.0;
 
     return SizedBox(
       height: 180,
@@ -172,7 +174,9 @@ class _HeroBannerState extends State<HeroBanner> {
                         Positioned(
                           left: 16,
                           right: 16,
-                          bottom: 14,
+                          bottom: showDots
+                              ? dotsBottom + _PageDots.height + titleGap
+                              : 14,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
@@ -201,23 +205,20 @@ class _HeroBannerState extends State<HeroBanner> {
               );
             },
           ),
-          Positioned(
-            bottom: 6,
-            left: 0,
-            right: 0,
-            child: Center(
+          if (showDots)
+            Positioned(
+              bottom: dotsBottom,
+              left: 0,
+              right: 0,
               child: IgnorePointer(
-                child: AppSurface(
-                  kind: AppSurfaceKind.controlGroup,
-                  borderRadius: BorderRadius.circular(AppColors.radiusPill),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-                  child:
-                      _PageDots(count: widget.banners.length, current: _index),
+                child: Center(
+                  child: _PageDots(
+                    count: widget.banners.length,
+                    current: _index,
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

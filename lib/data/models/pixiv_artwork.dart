@@ -7,6 +7,7 @@ class PixivSearchHit {
     this.tags = const [],
     this.pageCount = 1,
     this.type = PixivArtworkType.illustration,
+    this.rating = PixivContentLevel.allAges,
     this.bookmarks,
     this.authorId,
   });
@@ -18,6 +19,7 @@ class PixivSearchHit {
   final List<String> tags;
   final int pageCount;
   final PixivArtworkType type;
+  final PixivContentLevel rating;
   final int? bookmarks;
   final String? authorId;
 }
@@ -34,19 +36,23 @@ class PixivArtwork {
     required this.title,
     required this.author,
     required this.pages,
+    this.cover,
     this.tags = const [],
     this.authorId,
     this.bookmarks,
     this.views,
+    this.rating = PixivContentLevel.allAges,
   });
 
   final String title;
   final String author;
   final List<PixivArtworkPage> pages;
+  final Uri? cover;
   final List<String> tags;
   final String? authorId;
   final int? bookmarks;
   final int? views;
+  final PixivContentLevel rating;
 }
 
 class PixivArtworkPage {
@@ -79,12 +85,30 @@ enum PixivRankPeriod {
   weekly('本周排行', 'weekly', 'week'),
   monthly('本月排行', 'monthly', 'month'),
   rookie('新人榜', 'rookie', 'week_rookie'),
-  original('原创榜', 'original', 'week_original');
+  original('原创榜', 'original', 'week_original'),
+  dailyR18('R18 日榜', '', 'day_r18', PixivContentLevel.r18),
+  weeklyR18('R18 周榜', '', 'week_r18', PixivContentLevel.r18),
+  weeklyR18g('R18G 周榜', '', 'week_r18g', PixivContentLevel.r18g);
 
-  const PixivRankPeriod(this.label, this.webMode, this.appMode);
+  const PixivRankPeriod(this.label, this.webMode, this.appMode,
+      [this.rating = PixivContentLevel.allAges]);
   final String label;
   final String webMode;
   final String appMode;
+  final PixivContentLevel rating;
+
+  bool availableFor(PixivContentLevel level) => rating.index <= level.index;
+}
+
+enum PixivContentLevel {
+  allAges('全年龄'),
+  r18('R18'),
+  r18g('R18G');
+
+  const PixivContentLevel(this.label);
+  final String label;
+
+  String get enabledLabel => this == r18g ? 'R18 / R18G' : label;
 }
 
 enum PixivApiSource {
@@ -107,7 +131,8 @@ class PixivProbeResult {
 }
 
 enum PixivFailure implements Exception {
-  unavailable('此作品无法在 Pixiv 阅读器中显示'),
+  unavailable('作品已隐藏、不存在或超出当前分级'),
+  accessDenied('当前线路拒绝了详情请求，请重试或检查分级验证状态'),
   unsupported('暂不支持 Pixiv 动图或该作品类型'),
   invalidResponse('Pixiv 返回的数据无法读取'),
   rateLimited('请求过于频繁，请稍后重试'),

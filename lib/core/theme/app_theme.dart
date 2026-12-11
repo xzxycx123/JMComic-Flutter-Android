@@ -7,6 +7,19 @@ import 'app_typography.dart';
 
 /// 组件主题映射（app_colors 只放颜色 token，这里只做映射，widget 里不写 hex）。
 abstract final class AppTheme {
+  static ThemeData pixiv(Brightness brightness, AppInterfaceStyle style) {
+    final dark = brightness == Brightness.dark;
+    final scheme = dark ? AppColors.pixivDark : AppColors.pixivLight;
+    return _build(
+      scheme: scheme,
+      scaffoldBackground: scheme.surface,
+      ink: scheme.onSurface,
+      inkVariant: scheme.onSurfaceVariant,
+      shadowColor: dark ? Colors.transparent : AppColors.lightShadow,
+      interfaceStyle: style,
+    );
+  }
+
   static ThemeData light({
     AppInterfaceStyle interfaceStyle = AppInterfaceStyle.metal,
   }) {

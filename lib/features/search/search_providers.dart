@@ -121,6 +121,11 @@ final AsyncNotifierProvider<SearchController, SearchResults?>
 );
 
 class SearchController extends AsyncNotifier<SearchResults?> {
+  String _lastKeyword = '';
+
+  // 输入框可能已被清空或改成车号，重试仍应执行失败的那次搜索。
+  Future<void> retry() => search(_lastKeyword);
+
   @override
   SearchResults? build() => null;
 
@@ -130,6 +135,7 @@ class SearchController extends AsyncNotifier<SearchResults?> {
       state = const AsyncValue<SearchResults?>.data(null);
       return;
     }
+    _lastKeyword = value;
     final AlbumOrder sort = order ?? ref.read(searchSortProvider);
     state = const AsyncValue<SearchResults?>.loading();
     state = await AsyncValue.guard(() async {
