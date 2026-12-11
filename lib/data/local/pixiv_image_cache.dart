@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -18,6 +19,8 @@ class PixivImageCache {
   int _memoryBytes = 0;
   int _generation = 0;
   Future<void> _diskTail = Future<void>.value();
+
+  Future<void> get pendingWrites => _diskTail;
 
   static Future<Directory> _defaultDirectory() async {
     final cache = await getApplicationCacheDirectory();
@@ -54,7 +57,9 @@ class PixivImageCache {
       }
     }
     if (onDisk == null && bytes.length <= diskLimit) {
-      await _disk<void>((dir) async {
+      // A decoded frame need not wait for fsync and a directory-wide LRU scan.
+      // Writes, evictions and clear() are still ordered on the same queue.
+      unawaited(_disk<void>((dir) async {
         if (generation != _generation) return;
         await dir.create(recursive: true);
         final file = _file(dir, name);
@@ -66,7 +71,7 @@ class PixivImageCache {
           if (await pending.exists()) await pending.delete();
         }
         await _prune(dir);
-      });
+      }));
     }
     return bytes;
   }

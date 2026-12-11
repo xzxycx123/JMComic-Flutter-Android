@@ -83,6 +83,7 @@ void main() {
     });
     final store = SettingsStore(box);
     expect(store.read().pixivEnabled, isFalse);
+    expect(store.read().pixivContent, PixivContentLevel.allAges);
     expect(store.read().pixivApiSource, PixivApiSource.domestic);
     expect(store.read().pixivMirrorHost, 'api.pxve.cc');
     final container = ProviderContainer();
@@ -92,8 +93,10 @@ void main() {
     await notifier.setPixivMetadataBase(' https://example.test/api/pixiv ');
     await notifier.setPixivMirrorHost('i.pximg.net');
     await notifier.setPixivEnabled(true);
+    await notifier.setPixivContent(PixivContentLevel.r18g);
     final saved = store.read();
     expect(saved.pixivEnabled, isTrue);
+    expect(saved.pixivContent, PixivContentLevel.r18g);
     expect(saved.pixivApiSource, PixivApiSource.pictures);
     expect(saved.pixivMetadataBase, 'https://example.test/api/pixiv');
     expect(saved.pixivMirrorHost, 'i.pximg.net');

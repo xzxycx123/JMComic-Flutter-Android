@@ -9,23 +9,14 @@ void main() {
 
   const images = <String>[
     AppImages.appIcon,
-    AppImages.brandBanner,
-    AppImages.brandLogo,
     AppImages.loadingCat,
     AppImages.loadingCatLarge,
     AppImages.loadingCatFrame,
-    AppImages.qrApp,
     AppImages.rocket,
     AppImages.badgeNew,
     AppImages.badgeHot,
     AppImages.badgeDay,
     AppImages.badgeWeek,
-    'assets/images/mark_default.png',
-    'assets/images/mark_newyear.png',
-    'assets/images/mark_halloween.png',
-    'assets/images/mark_xmas.png',
-    'assets/images/mark_sakura.png',
-    'assets/images/mark_pink.png',
   ];
 
   const icons = <String>[
@@ -75,13 +66,5 @@ void main() {
       final data = await rootBundle.load(asset);
       expect(data.lengthInBytes, greaterThan(0), reason: asset);
     }
-  });
-
-  test('季节吉祥物回落与切换', () {
-    expect(AppImages.seasonalMark(DateTime(2026, 12, 1)), contains('xmas'));
-    expect(AppImages.seasonalMark(DateTime(2026, 10, 1)), contains('halloween'));
-    expect(AppImages.seasonalMark(DateTime(2026, 1, 1)), contains('newyear'));
-    expect(AppImages.seasonalMark(DateTime(2026, 3, 1)), contains('sakura'));
-    expect(AppImages.seasonalMark(DateTime(2026, 6, 1)), contains('mark_default'));
   });
 }

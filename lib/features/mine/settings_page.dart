@@ -25,8 +25,10 @@ import '../collect/collect_providers.dart';
 import '../download/download_providers.dart';
 import '../home/widgets/section_header.dart';
 import '../pixiv/pixiv_settings_section.dart';
+import '../reader/reader_mode.dart';
 import '../update/update_dialog.dart';
 import '../update/update_providers.dart';
+import 'app_license.dart';
 
 /// 设置页：阅读 / 外观 / 网络 / 存储 四组，全部即时生效。
 class SettingsPage extends ConsumerStatefulWidget {
@@ -70,166 +72,213 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: <Widget>[
           if (widget.pixivFirst) const PixivSettingsSection(),
           const SectionHeader(title: '阅读'),
-          AppSettingsTile(
-            icon: AppIcons.bookOpen,
-            title: '默认阅读模式',
-            value: settings.defaultReaderMode == 'vertical' ? '上下滚动' : '左右翻页',
-            onTap: () => _pickReaderMode(settings.defaultReaderMode),
-          ),
-          AppSettingsTile(
-            icon: AppIcons.pageMode,
-            title: '翻页动画',
-            trailing: AppSwitch.adaptive(
-              value: settings.pageTurnAnimation,
-              onChanged: (value) => ref
-                  .read(settingsProvider.notifier)
-                  .setPageTurnAnimation(value),
-            ),
+          AppSettingsGroup(
+            children: [
+              AppPopover<ReaderMode>(
+                icon: AppIcons.bookOpen,
+                title: '默认阅读模式',
+                value: ReaderMode.fromCode(settings.defaultReaderMode),
+                options: {
+                  for (final mode in ReaderMode.values) mode: mode.label,
+                },
+                onSelected: (mode) => ref
+                    .read(settingsProvider.notifier)
+                    .setDefaultReaderMode(mode.code),
+              ),
+              AppSettingsTile(
+                icon: AppIcons.pageMode,
+                title: '翻页动画',
+                trailing: AppSwitch.adaptive(
+                  value: settings.pageTurnAnimation,
+                  onChanged: (value) => ref
+                      .read(settingsProvider.notifier)
+                      .setPageTurnAnimation(value),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           const SectionHeader(title: '账号'),
-          AppSettingsTile(
-            icon: AppIcons.user,
-            title: '记住密码（自动登录）',
-            trailing: AppSwitch.adaptive(
-              semanticLabel: '记住密码（自动登录）',
-              value: settings.rememberPassword,
-              onChanged: (value) => _setRememberPassword(value),
-            ),
-          ),
-          AppSettingsTile(
-            icon: AppIcons.trash,
-            title: '清除已保存的密码',
-            onTap: _clearSavedPassword,
+          AppSettingsGroup(
+            children: [
+              AppSettingsTile(
+                icon: AppIcons.user,
+                title: '记住密码（自动登录）',
+                trailing: AppSwitch.adaptive(
+                  semanticLabel: '记住密码（自动登录）',
+                  value: settings.rememberPassword,
+                  onChanged: (value) => _setRememberPassword(value),
+                ),
+              ),
+              AppSettingsTile(
+                icon: AppIcons.trash,
+                title: '清除已保存的密码',
+                onTap: _clearSavedPassword,
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           const SectionHeader(title: '外观'),
-          const InterfaceStyleSelector(),
-          const ThemeModeSelector(),
+          const AppSettingsGroup(
+            children: [
+              InterfaceStyleSelector(),
+              ThemeModeSelector(),
+            ],
+          ),
           const SizedBox(height: 8),
           const SectionHeader(title: '网络'),
-          AppSettingsTile(
-            icon: AppIcons.refresh,
-            title: '当前 API 线路',
-            value: session.valueOrNull?.apiHost ?? '探测中',
-          ),
-          AppSettingsTile(
-            icon: AppIcons.download,
-            title: '当前图床',
-            value: session.valueOrNull?.displayImageHost ?? '未获取',
-          ),
-          AppSettingsTile(
-            icon: AppIcons.check,
-            title: 'appVersion（tokenparam）',
-            value: session.valueOrNull?.appVersion ?? '2.1.13',
-          ),
-          AppSettingsTile(
-            icon: AppIcons.settings,
-            title: '自动切换线路',
-            trailing: AppSwitch.adaptive(
-              value: settings.autoSwitchHost,
-              onChanged: (value) =>
-                  ref.read(settingsProvider.notifier).setAutoSwitchHost(value),
-            ),
-          ),
-          AppSettingsTile(
-            icon: AppIcons.refresh,
-            title: '重新探测线路',
-            value: _reportSummary,
-            busy: _busy,
-            onTap: _rediscover,
-          ),
-          AppSettingsTile(
-            icon: AppIcons.search,
-            title: '线路测速',
-            value:
-                '${_probeResults.where((item) => item.kind == JmHostKind.api && item.ok).length}'
-                '/${_probeResults.where((item) => item.kind == JmHostKind.api).length} 可用',
-            busy: _probing,
-            onTap: _probeLines,
-          ),
-          if (_probeResults.isNotEmpty) _LineStatusList(results: _probeResults),
-          AppSettingsTile(
-            icon: AppIcons.forward,
-            title: '手动填写域名',
-            value: ref.watch(sessionRepositoryProvider).manualHost,
-            onTap: _editManualHost,
+          AppSettingsGroup(
+            children: [
+              AppSettingsTile(
+                icon: AppIcons.refresh,
+                title: '当前 API 线路',
+                value: session.valueOrNull?.apiHost ?? '探测中',
+              ),
+              AppSettingsTile(
+                icon: AppIcons.download,
+                title: '当前图床',
+                value: session.valueOrNull?.displayImageHost ?? '未获取',
+              ),
+              AppSettingsTile(
+                icon: AppIcons.check,
+                title: 'appVersion（tokenparam）',
+                value: session.valueOrNull?.appVersion ?? '2.1.13',
+              ),
+              AppSettingsTile(
+                icon: AppIcons.settings,
+                title: '自动切换线路',
+                trailing: AppSwitch.adaptive(
+                  value: settings.autoSwitchHost,
+                  onChanged: (value) => ref
+                      .read(settingsProvider.notifier)
+                      .setAutoSwitchHost(value),
+                ),
+              ),
+              AppSettingsTile(
+                icon: AppIcons.refresh,
+                title: '重新探测线路',
+                value: _reportSummary,
+                busy: _busy,
+                onTap: _rediscover,
+              ),
+              AppSettingsTile(
+                icon: AppIcons.search,
+                title: '线路测速',
+                value:
+                    '${_probeResults.where((item) => item.kind == JmHostKind.api && item.ok).length}'
+                    '/${_probeResults.where((item) => item.kind == JmHostKind.api).length} 可用',
+                busy: _probing,
+                onTap: _probeLines,
+              ),
+              if (_probeResults.isNotEmpty)
+                _LineStatusList(results: _probeResults),
+              AppSettingsTile(
+                icon: AppIcons.forward,
+                title: '手动填写域名',
+                value: ref.watch(sessionRepositoryProvider).manualHost,
+                onTap: _editManualHost,
+              ),
+            ],
           ),
           if (!widget.pixivFirst) const PixivSettingsSection(),
           const SizedBox(height: 8),
           const SectionHeader(title: '存储'),
-          AppSettingsTile(
-            icon: AppIcons.folder,
-            title: '保存图片目录',
-            value: settings.saveImagePath,
-            onTap: () => _editSaveImagePath(settings.saveImagePath),
-          ),
-          AppSettingsTile(
-            icon: AppIcons.folder,
-            title: '默认下载目录',
-            value: 'Documents/JMComics',
-            onTap: _showLocation,
-          ),
-          AppSettingsTile(
-            icon: AppIcons.trash,
-            title: '清理临时文件',
-            onTap: _clearTemp,
-          ),
-          AppSettingsTile(
-            icon: AppIcons.close,
-            title: '清理封面缓存',
-            onTap: _clearImageCache,
-          ),
-          AppSettingsTile(
-            icon: AppIcons.share,
-            title: '导出下载记录',
-            value: '${records.length} 条',
-            onTap: _exportRecords,
+          AppSettingsGroup(
+            children: [
+              AppSettingsTile(
+                icon: AppIcons.folder,
+                title: '保存图片目录',
+                value: settings.saveImagePath,
+                onTap: () => _editSaveImagePath(settings.saveImagePath),
+              ),
+              AppSettingsTile(
+                icon: AppIcons.folder,
+                title: '默认下载目录',
+                value: 'Documents/JMComics',
+                onTap: _showLocation,
+              ),
+              AppSettingsTile(
+                icon: AppIcons.trash,
+                title: '清理临时文件',
+                onTap: _clearTemp,
+              ),
+              AppSettingsTile(
+                icon: AppIcons.close,
+                title: '清理封面缓存',
+                onTap: _clearImageCache,
+              ),
+              AppSettingsTile(
+                icon: AppIcons.share,
+                title: '导出下载记录',
+                value: '${records.length} 条',
+                onTap: _exportRecords,
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           const SectionHeader(title: '更新'),
-          AppSettingsTile(
-            icon: AppIcons.refresh,
-            title: '自动检查更新',
-            value: settings.autoUpdateCheck ? '启动时检查' : '已关闭',
-            trailing: AppSwitch.adaptive(
-              value: settings.autoUpdateCheck,
-              onChanged: (value) =>
-                  ref.read(settingsProvider.notifier).setAutoUpdateCheck(value),
-            ),
+          AppSettingsGroup(
+            children: [
+              AppSettingsTile(
+                icon: AppIcons.refresh,
+                title: '自动检查更新',
+                value: settings.autoUpdateCheck ? '启动时检查' : '已关闭',
+                trailing: AppSwitch.adaptive(
+                  value: settings.autoUpdateCheck,
+                  onChanged: (value) => ref
+                      .read(settingsProvider.notifier)
+                      .setAutoUpdateCheck(value),
+                ),
+              ),
+              AppSettingsTile(
+                icon: AppIcons.download,
+                title: '检查新版本',
+                value: update.summary,
+                busy: update.checking,
+                onTap: _checkUpdate,
+              ),
+              AppSettingsTile(
+                icon: AppIcons.check,
+                title: '当前版本',
+                value: update.currentVersion.isKnown
+                    ? update.currentVersion.display
+                    : 'v${AppConfig.appVersion}',
+              ),
+              if (settings.skippedReleaseTag.isNotEmpty)
+                AppSettingsTile(
+                  icon: AppIcons.close,
+                  title: '已跳过 ${settings.skippedReleaseTag}',
+                  value: '点此恢复提醒',
+                  onTap: _clearSkippedRelease,
+                ),
+            ],
           ),
-          AppSettingsTile(
-            icon: AppIcons.download,
-            title: '检查新版本',
-            value: update.summary,
-            busy: update.checking,
-            onTap: _checkUpdate,
-          ),
-          AppSettingsTile(
-            icon: AppIcons.check,
-            title: '当前版本',
-            value: update.currentVersion.isKnown
-                ? update.currentVersion.display
-                : 'v${AppConfig.appVersion}',
-          ),
-          if (settings.skippedReleaseTag.isNotEmpty)
-            AppSettingsTile(
-              icon: AppIcons.close,
-              title: '已跳过 ${settings.skippedReleaseTag}',
-              value: '点此恢复提醒',
-              onTap: _clearSkippedRelease,
-            ),
           const SizedBox(height: 8),
           const SectionHeader(title: '关于'),
-          AppSettingsTile(
-            icon: AppIcons.check,
-            title: '版本与开源许可',
-            onTap: () => context.push('/mine/about'),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            '排障：接口异常时先跑 tools\\probe_hosts.ps1 刷新内置线路种子（含国内域名）；本机代理请用 --dart-define=JM_PROXY=...',
-            style: AppTypography.micro.copyWith(color: scheme.onSurfaceVariant),
+          AppSettingsGroup(
+            children: [
+              AppSettingsTile(
+                icon: AppIcons.check,
+                title: '关于 ${AppConfig.appName}',
+                onTap: () => context.push('/mine/about'),
+              ),
+              AppSettingsTile(
+                icon: AppIcons.bookOpen,
+                title: '开源许可',
+                onTap: () => showAppLicense(context),
+              ),
+              AppSettingsTile(
+                icon: AppIcons.list,
+                title: '第三方开源许可',
+                onTap: () => showLicensePage(
+                  context: context,
+                  applicationName: AppConfig.appName,
+                  applicationVersion: update.currentVersion.isKnown
+                      ? update.currentVersion.display
+                      : 'v${AppConfig.appVersion}',
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -266,7 +315,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       setState(() => _reportSummary = report?.summary ?? '');
       _showToast('线路已刷新：${repository.current.apiHost}');
     } catch (error) {
-      _showToast('重新探测失败：$error');
+      if (mounted) AppToast.showError(context, '重新探测失败', error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -284,7 +333,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       });
       _showToast('测速完成：${report.message}');
     } catch (error) {
-      _showToast('测速失败：$error');
+      if (mounted) AppToast.showError(context, '测速失败', error);
     } finally {
       if (mounted) setState(() => _probing = false);
     }
@@ -346,11 +395,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (!mounted) return;
     final release = state.release;
     if (release == null) {
-      _showToast(
-        state.phase == UpdatePhase.failed
-            ? '检查失败：${state.message}'
-            : '已是最新版本 ${state.currentVersion.display}',
-      );
+      if (state.phase == UpdatePhase.failed) {
+        AppToast.showError(context, '检查失败', state.message);
+      } else {
+        _showToast('已是最新版本 ${state.currentVersion.display}');
+      }
       return;
     }
     await promptForRelease(
@@ -365,40 +414,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Future<void> _clearSkippedRelease() async {
     await ref.read(updateCheckProvider.notifier).clearSkipped();
     _showToast('已恢复更新提醒');
-  }
-
-  Future<void> _pickReaderMode(String current) async {
-    final selected = await AppSheet.show<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            for (final entry in <({String code, String label})>[
-              (code: 'paged', label: '左右翻页'),
-              (code: 'vertical', label: '上下滚动'),
-            ])
-              AppListTile(
-                title: Text(entry.label),
-                trailing: entry.code == current
-                    ? IconTheme(
-                        data: IconThemeData(
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                        child: const SvgIcon(AppIcons.check, size: 20),
-                      )
-                    : null,
-                onTap: () => Navigator.of(context).pop(entry.code),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
-    if (selected != null && mounted) {
-      await ref.read(settingsProvider.notifier).setDefaultReaderMode(selected);
-    }
   }
 
   Future<void> _showLocation() async {
@@ -423,7 +438,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       await ref.read(updateRepositoryProvider).clearDownloads();
       _showToast('已清理 $removed 个临时目录');
     } catch (error) {
-      _showToast('清理失败：$error');
+      if (mounted) AppToast.showError(context, '清理失败', error);
     }
   }
 
@@ -522,6 +537,74 @@ class _LineStatusList extends StatelessWidget {
     if (api.isEmpty) return const SizedBox.shrink();
 
     final radius = BorderRadius.circular(AppColors.radiusCard);
+    final content = Column(
+      children: <Widget>[
+        for (final item in api)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(
+              children: <Widget>[
+                IconTheme(
+                  data: IconThemeData(
+                    color: item.ok ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                  child: SvgIcon(
+                    item.ok ? AppIcons.check : AppIcons.close,
+                    size: 16,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    item.host,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        AppTypography.caption.copyWith(color: scheme.onSurface),
+                  ),
+                ),
+                if (isDomesticHost(item.host))
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: AppBadge(
+                      label: const Text('国内', style: AppTypography.micro),
+                      color: scheme.primary,
+                      metalChild: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '国内',
+                          style: AppTypography.micro
+                              .copyWith(color: scheme.onPrimaryContainer),
+                        ),
+                      ),
+                    ),
+                  ),
+                Text(
+                  item.ok
+                      ? '${item.latencyMs}ms'
+                      : SessionRepository.statusLabel(item.status),
+                  style: AppTypography.caption.copyWith(
+                    color: item.ok ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+    if (context.isLiquidGlass) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: content,
+      );
+    }
     return AppSurface(
       kind: AppSurfaceKind.controlGroup,
       borderRadius: radius,
@@ -531,68 +614,7 @@ class _LineStatusList extends StatelessWidget {
         color: scheme.surfaceContainer,
         borderRadius: radius,
       ),
-      child: Column(
-        children: <Widget>[
-          for (final item in api)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(
-                children: <Widget>[
-                  IconTheme(
-                    data: IconThemeData(
-                      color: item.ok ? scheme.primary : scheme.onSurfaceVariant,
-                    ),
-                    child: SvgIcon(
-                      item.ok ? AppIcons.check : AppIcons.close,
-                      size: 16,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      item.host,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.caption
-                          .copyWith(color: scheme.onSurface),
-                    ),
-                  ),
-                  if (isDomesticHost(item.host))
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: AppBadge(
-                        label: const Text('国内', style: AppTypography.micro),
-                        color: scheme.primary,
-                        metalChild: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            '国内',
-                            style: AppTypography.micro
-                                .copyWith(color: scheme.onPrimaryContainer),
-                          ),
-                        ),
-                      ),
-                    ),
-                  Text(
-                    item.ok
-                        ? '${item.latencyMs}ms'
-                        : SessionRepository.statusLabel(item.status),
-                    style: AppTypography.caption.copyWith(
-                      color: item.ok ? scheme.primary : scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
+      child: content,
     );
   }
 }

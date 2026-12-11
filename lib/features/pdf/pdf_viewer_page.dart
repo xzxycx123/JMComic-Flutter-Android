@@ -50,7 +50,7 @@ class _PdfViewerPageState extends ConsumerState<PdfViewerPage> {
   late final ProgressStore _progress;
 
   PdfDocumentInfo? _info;
-  String? _error;
+  Object? _error;
 
   @override
   void initState() {
@@ -75,14 +75,10 @@ class _PdfViewerPageState extends ConsumerState<PdfViewerPage> {
       final info = await _reader.open(widget.args.uri);
       if (!mounted) return;
       setState(() {
-        if (info.isEmpty) {
-          _error = '这个 PDF 没有可显示的页面';
-        } else {
-          _info = info;
-        }
+        _info = info;
       });
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) setState(() => _error = error);
     }
   }
 
@@ -113,10 +109,12 @@ class _PdfViewerPageState extends ConsumerState<PdfViewerPage> {
   @override
   Widget build(BuildContext context) {
     final error = _error;
-    if (error != null) {
+    final info = _info;
+    if (error != null || info?.isEmpty == true) {
       return ReaderPageFrame(
         child: ReaderPageError(
-          message: error,
+          message: error == null ? '这个 PDF 没有可显示的页面' : null,
+          error: error,
           onRetry: () => unawaited(_open()),
           onExit: _exit,
           onOpenExternally: () async {
@@ -128,7 +126,6 @@ class _PdfViewerPageState extends ConsumerState<PdfViewerPage> {
         ),
       );
     }
-    final info = _info;
     if (info == null) {
       return const ReaderPageFrame(child: ReaderPageLoading());
     }

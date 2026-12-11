@@ -217,7 +217,7 @@ class DownloadCoordinator {
 
   Future<void> _run(String workId, String albumId, CancellationToken token) async {
     var attempt = 0;
-    await _notifications?.ensureStarted(title: 'JMComic', text: 'JM$albumId 排队中');
+    await _notifications?.ensureStarted(text: 'JM$albumId 排队中');
     while (true) {
       try {
         // 排队期间已取消：不要再等槽位、更不要起任务。
@@ -279,7 +279,7 @@ class DownloadCoordinator {
     CancellationToken token,
   ) async {
     await _notifications?.ensureStarted(
-      title: 'JMComic',
+      title: AppConfig.appName,
       text: 'JM${job.albumId} 正在导出 PDF',
     );
     try {

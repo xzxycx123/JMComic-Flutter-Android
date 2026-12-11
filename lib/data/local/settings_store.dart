@@ -63,6 +63,7 @@ class AppSettings {
     this.autoUpdateCheck = true,
     this.skippedReleaseTag = '',
     this.pixivEnabled = true,
+    this.pixivContent = PixivContentLevel.allAges,
     this.pixivApiSource = PixivApiSource.auto,
     this.pixivMetadataBase = '',
     this.pixivMirrorHost = '',
@@ -88,6 +89,7 @@ class AppSettings {
   /// 用户点过「跳过此版本」的 tag；下次同 tag 不再弹窗，新版本来照常提醒。
   final String skippedReleaseTag;
   final bool pixivEnabled;
+  final PixivContentLevel pixivContent;
   final PixivApiSource pixivApiSource;
   final String pixivMetadataBase;
   final String pixivMirrorHost;
@@ -103,6 +105,7 @@ class AppSettings {
     bool? autoUpdateCheck,
     String? skippedReleaseTag,
     bool? pixivEnabled,
+    PixivContentLevel? pixivContent,
     PixivApiSource? pixivApiSource,
     String? pixivMetadataBase,
     String? pixivMirrorHost,
@@ -118,6 +121,7 @@ class AppSettings {
         autoUpdateCheck: autoUpdateCheck ?? this.autoUpdateCheck,
         skippedReleaseTag: skippedReleaseTag ?? this.skippedReleaseTag,
         pixivEnabled: pixivEnabled ?? this.pixivEnabled,
+        pixivContent: pixivContent ?? this.pixivContent,
         pixivApiSource: pixivApiSource ?? this.pixivApiSource,
         pixivMetadataBase: pixivMetadataBase ?? this.pixivMetadataBase,
         pixivMirrorHost: pixivMirrorHost ?? this.pixivMirrorHost,
@@ -156,6 +160,11 @@ class SettingsStore {
         skippedReleaseTag: (_box.get(_keySkippedReleaseTag) as String?) ?? '',
         pixivEnabled:
             (_pixiv['enabled'] ?? _box.get('pixivEnabled')) as bool? ?? true,
+        pixivContent: switch (_pixiv['viewerContent']) {
+          'r18' => PixivContentLevel.r18,
+          'r18g' => PixivContentLevel.r18g,
+          _ => PixivContentLevel.allAges,
+        },
         pixivApiSource: switch (_pixiv['api'] ?? _box.get('pixivApiSource')) {
           'hibi' || 'domestic' => PixivApiSource.domestic,
           'official' => PixivApiSource.official,
@@ -187,6 +196,7 @@ class SettingsStore {
         _keySkippedReleaseTag: settings.skippedReleaseTag,
         _keyPixiv: {
           'enabled': settings.pixivEnabled,
+          'viewerContent': settings.pixivContent.name,
           'api': settings.pixivApiSource.name,
           'base': settings.pixivMetadataBase,
           'image': settings.pixivMirrorHost,
@@ -215,6 +225,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   Future<void> setPixivEnabled(bool value) =>
       _commit(state.copyWith(pixivEnabled: value));
+  Future<void> setPixivContent(PixivContentLevel value) =>
+      _commit(state.copyWith(pixivContent: value));
   Future<void> setPixivApiSource(PixivApiSource value) =>
       _commit(state.copyWith(pixivApiSource: value));
   Future<void> setPixivMetadataBase(String value) =>

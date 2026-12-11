@@ -132,7 +132,7 @@ class _ReaderEndPageState extends ConsumerState<ReaderEndPage> {
         },
       );
     } catch (error) {
-      if (mounted) AppToast.show(context, '收藏失败：$error');
+      if (mounted) AppToast.showError(context, '收藏失败', error);
     } finally {
       if (mounted) setState(() => _favoriteBusy = false);
     }
@@ -173,7 +173,7 @@ class _ReaderEndPageState extends ConsumerState<ReaderEndPage> {
     // 已点过 / 正在发送时 like() 也会返回 false，只有真的带错误才算失败。
     if (ok) return;
     final error = ref.read(albumLikeProvider(widget.albumId)).error;
-    if (error != null) AppToast.show(context, '点赞失败：$error');
+    if (error != null) AppToast.showError(context, '点赞失败', error);
   }
 
   @override

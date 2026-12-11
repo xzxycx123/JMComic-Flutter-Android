@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../core/di/providers.dart';
 import '../../core/icons/app_icons.dart';
@@ -9,6 +9,7 @@ import '../../core/ui/app_toast.dart';
 import '../../core/ui/glass/app_glass.dart';
 import '../../data/local/settings_store.dart';
 import '../../data/models/pixiv_artwork.dart';
+import '../../data/sources/app_platform_channel.dart';
 import '../../data/sources/pixiv_hibi_client.dart';
 import '../../data/sources/pixiv_image_mirror.dart';
 import '../home/widgets/section_header.dart';
@@ -34,6 +35,32 @@ class _PixivSettingsSectionState extends ConsumerState<PixivSettingsSection> {
     _requests.cancel();
     _baseInput.dispose();
     super.dispose();
+  }
+
+  Future<void> _openContentSettings() async {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    try {
+      final level = await ref
+          .read(appPlatformChannelProvider)
+          .openPixivViewerSettings(dark: dark);
+      if (!mounted ||
+          level == null ||
+          level == ref.read(settingsProvider).pixivContent) return;
+      await ref.read(settingsProvider.notifier).setPixivContent(level);
+      if (mounted) AppToast.show(context, '内容分级已更新为${level.enabledLabel}');
+      return;
+    } on MissingPluginException {
+      // Desktop hosts may not provide an embedded WebView.
+    } on PlatformException {
+      // The Android System WebView may have been disabled.
+    }
+    if (!mounted) return;
+    await Clipboard.setData(
+      const ClipboardData(text: AppPlatformChannel.pixivViewerSettingsUrl),
+    );
+    if (mounted) {
+      AppToast.show(context, 'Pixiv Viewer 设置链接已复制');
+    }
   }
 
   Future<void> _probe({required bool images}) async {
@@ -138,88 +165,98 @@ class _PixivSettingsSectionState extends ConsumerState<PixivSettingsSection> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SectionHeader(title: 'Pixiv'),
-        AppSettingsTile(
-          icon: AppIcons.bookOpen,
-          title: '启用 Pixiv',
-          trailing: AppSwitch.adaptive(
-            value: settings.pixivEnabled,
-            onChanged: notifier.setPixivEnabled,
-          ),
-        ),
-        if (settings.pixivEnabled) ...[
-          AppPopover<PixivApiSource>(
-            icon: AppIcons.settings,
-            title: 'Pixiv 资料线路',
-            value: settings.pixivApiSource,
-            options: {
-              for (final source in PixivApiSource.values) source: source.label,
-            },
-            onSelected: notifier.setPixivApiSource,
-          ),
+        AppSettingsGroup(children: [
           AppSettingsTile(
-            icon: AppIcons.forward,
-            title: '自定义资料接口',
-            value: settings.pixivMetadataBase.isEmpty
-                ? '使用内置国内线路'
-                : settings.pixivMetadataBase,
-            onTap: () => _editBase(settings.pixivMetadataBase),
+            icon: AppIcons.bookOpen,
+            title: '启用 Pixiv',
+            trailing: AppSwitch.adaptive(
+              value: settings.pixivEnabled,
+              onChanged: notifier.setPixivEnabled,
+            ),
           ),
-          AppSettingsTile(
-            icon: AppIcons.refresh,
-            title: '资料站点状态',
-            busy: _scanningMetadata,
-            onTap: () => _probe(images: false),
-          ),
-          _results([for (final result in _metadata) _status(result)]),
-          AppPopover<String>(
-            icon: AppIcons.photo,
-            title: 'Pixiv 图床',
-            value: hosts.containsKey(settings.pixivMirrorHost)
-                ? settings.pixivMirrorHost
-                : '',
-            options: hosts,
-            onSelected: notifier.setPixivMirrorHost,
-          ),
-          AppSettingsTile(
-            icon: AppIcons.search,
-            title: '图床镜像测速',
-            busy: _scanningImages,
-            onTap: () => _probe(images: true),
-          ),
-          _results([
-            for (final result in _images)
-              _status(
-                result,
-                onTap: result.failure == null && result.host != null
-                    ? () => notifier.setPixivMirrorHost(result.host!)
-                    : null,
-                selected: result.host == settings.pixivMirrorHost,
+          if (settings.pixivEnabled) ...[
+            AppSettingsTile(
+              icon: AppIcons.settings,
+              title: 'R18 / R18G',
+              value: 'Pixiv Viewer · ${settings.pixivContent.enabledLabel}',
+              onTap: _openContentSettings,
+            ),
+            if (settings.pixivContent != PixivContentLevel.allAges) ...[
+              AppSettingsTile(
+                icon: AppIcons.eyeOff,
+                title: '仅显示全年龄作品',
+                value: '当前使用 Viewer 资料和镜像图床',
+                valueMaxLines: 2,
+                onTap: () =>
+                    notifier.setPixivContent(PixivContentLevel.allAges),
               ),
-          ]),
-        ],
-        AppSettingsTile(
-          icon: AppIcons.trash,
-          title: '清理 Pixiv 图片缓存',
-          value: '磁盘上限 128 MiB',
-          onTap: _clearCache,
-        ),
+            ] else ...[
+              AppPopover<PixivApiSource>(
+                icon: AppIcons.settings,
+                title: 'Pixiv 资料线路',
+                value: settings.pixivApiSource,
+                options: {
+                  for (final source in PixivApiSource.values)
+                    source: source.label,
+                },
+                onSelected: notifier.setPixivApiSource,
+              ),
+              AppSettingsTile(
+                icon: AppIcons.forward,
+                title: '自定义资料接口',
+                value: settings.pixivMetadataBase.isEmpty
+                    ? '使用内置国内线路'
+                    : settings.pixivMetadataBase,
+                onTap: () => _editBase(settings.pixivMetadataBase),
+              ),
+              AppSettingsTile(
+                icon: AppIcons.refresh,
+                title: '资料站点状态',
+                busy: _scanningMetadata,
+                onTap: () => _probe(images: false),
+              ),
+              for (final result in _metadata) _status(result),
+              AppPopover<String>(
+                icon: AppIcons.photo,
+                title: 'Pixiv 图床',
+                value: hosts.containsKey(settings.pixivMirrorHost)
+                    ? settings.pixivMirrorHost
+                    : '',
+                options: hosts,
+                onSelected: notifier.setPixivMirrorHost,
+              ),
+              AppSettingsTile(
+                icon: AppIcons.search,
+                title: '图床镜像测速',
+                busy: _scanningImages,
+                onTap: () => _probe(images: true),
+              ),
+              for (final result in _images)
+                _status(
+                  result,
+                  onTap: result.failure == null && result.host != null
+                      ? () => notifier.setPixivMirrorHost(result.host!)
+                      : null,
+                  selected: result.host == settings.pixivMirrorHost,
+                ),
+            ],
+          ],
+          AppSettingsTile(
+            icon: AppIcons.trash,
+            title: '清理 Pixiv 图片缓存',
+            value: '磁盘上限 128 MiB',
+            onTap: _clearCache,
+          ),
+        ]),
       ],
     );
   }
 
-  Widget _results(List<Widget> children) {
-    final list = Column(children: children);
-    return context.isLiquidGlass
-        ? GlassMaterialize(
-            visible: children.isNotEmpty,
-            maintainState: false,
-            child: list,
-          )
-        : list;
-  }
-
-  Widget _status(PixivProbeResult result,
-          {VoidCallback? onTap, bool selected = false,}) =>
+  Widget _status(
+    PixivProbeResult result, {
+    VoidCallback? onTap,
+    bool selected = false,
+  }) =>
       AppSettingsTile(
         icon: result.failure == null ? AppIcons.check : AppIcons.alert,
         title: result.label,

@@ -35,6 +35,37 @@ abstract final class AppColors {
   static const Color darkInkVariant = Color(0xFFA9A69D);
   static const Color darkError = Color(0xFFFF6B5E);
 
+  // Pixiv 发现页。浅色强调色加深以保证白底文字的对比度。
+  static final pixivLight = lightScheme.copyWith(
+    primary: const Color(0xFF006DB6),
+    primaryContainer: const Color(0xFFCBE9FF),
+    onPrimaryContainer: const Color(0xFF005A99),
+    secondary: const Color(0xFF0096FA),
+    tertiary: const Color(0xFF0096FA),
+    surface: const Color(0xFFF8FBFF),
+    surfaceContainer: const Color(0xFFEAF4FD),
+    surfaceContainerHigh: const Color(0xFFDEEEFC),
+    surfaceContainerHighest: const Color(0xFFD4E9FA),
+    outline: const Color(0xFFC4DDF0),
+    outlineVariant: const Color(0xFFDDEBF6),
+    onSurfaceVariant: const Color(0xFF52677B),
+  );
+  static final pixivDark = darkScheme.copyWith(
+    primary: const Color(0xFF65BFFF),
+    onPrimary: const Color(0xFF001F35),
+    primaryContainer: const Color(0xFF073B60),
+    onPrimaryContainer: const Color(0xFFC7E8FF),
+    secondary: const Color(0xFF0096FA),
+    tertiary: const Color(0xFF0096FA),
+    surface: const Color(0xFF0D151F),
+    surfaceContainer: const Color(0xFF162637),
+    surfaceContainerHigh: const Color(0xFF203449),
+    surfaceContainerHighest: const Color(0xFF283F55),
+    outline: const Color(0xFF344C62),
+    outlineVariant: const Color(0xFF203243),
+    onSurfaceVariant: const Color(0xFFABBDCE),
+  );
+
   // ---------------------------------------------------------------- 阅读器（恒定深色）
   static const Color readerBg = Color(0xFF0B0B0A);
   static const Color readerInk = Color(0xFFFAF9F5);

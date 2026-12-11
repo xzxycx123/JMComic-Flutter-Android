@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/utils/logger.dart';
 
 /// 前台服务 + 通知进度（`flutter_foreground_task`）。
@@ -20,7 +21,10 @@ class DownloadNotificationService {
   bool _initialized = false;
   bool _running = false;
 
-  Future<void> ensureStarted({String title = 'JMComic', String text = '下载准备中'}) async {
+  Future<void> ensureStarted({
+    String title = AppConfig.appName,
+    String text = '下载准备中',
+  }) async {
     if (!enabled) return;
     try {
       if (!_initialized) {

@@ -87,6 +87,7 @@ void main() {
   group('失败与重试', () {
     test('失败页标记 failed；request 后重试成功', () async {
       var attempt = 0;
+      var changes = 0;
       final loader = ReaderPageLoader(
         total: 5,
         concurrency: 1,
@@ -97,7 +98,7 @@ void main() {
           if (attempt == 1) return null;
           return _bytes(page);
         },
-        onChanged: () {},
+        onChanged: () => changes++,
       );
 
       loader.setFocus(1);
@@ -105,7 +106,13 @@ void main() {
       expect(loader.isFailed(1), isTrue);
       expect(loader.bytesOf(1), isNull);
 
+      final before = changes;
       loader.request(1);
+      expect(changes, before + 1);
+      expect(loader.isLoading(1), isTrue);
+      expect(loader.isFailed(1), isFalse);
+      loader.request(1);
+      expect(attempt, 2);
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(loader.isFailed(1), isFalse);
       expect(loader.bytesOf(1), isNotNull);

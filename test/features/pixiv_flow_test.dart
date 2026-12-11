@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'package:image/image.dart' as img;
 import 'package:jm_comic/app.dart';
 import 'package:jm_comic/core/di/providers.dart';
 import 'package:jm_comic/core/router/app_router.dart';
+import 'package:jm_comic/core/theme/app_colors.dart';
 import 'package:jm_comic/core/theme/app_glass_theme.dart';
 import 'package:jm_comic/core/ui/app_toast.dart';
 import 'package:jm_comic/core/ui/glass/app_glass.dart'
@@ -40,8 +42,11 @@ import '../helpers/test_env.dart';
 Uri _image(String id, int page) =>
     Uri.https('i.pximg.net', '/${id}_p$page.jpg');
 
-PixivSearchHit _hit(String id) => PixivSearchHit(
+PixivSearchHit _hit(String id,
+        {PixivContentLevel rating = PixivContentLevel.allAges}) =>
+    PixivSearchHit(
       id: id,
+      rating: rating,
       title: '作品 $id',
       author: '画家',
       tags: const ['原创'],
@@ -97,7 +102,7 @@ class _PixivRepository extends Fake implements PixivRepository {
   }) async {
     rankCalls.add((period, page));
     return PixivSearchPage(
-      items: [_hit('${31 + period.index}')],
+      items: [_hit('${31 + period.index}', rating: period.rating)],
       nextPage: null,
     );
   }
@@ -110,6 +115,7 @@ class _PixivRepository extends Fake implements PixivRepository {
     artworkCalls.add(id);
     final count = id == '42' ? 1 : 6;
     return PixivArtwork(
+      rating: id == '38' ? PixivContentLevel.r18g : PixivContentLevel.allAges,
       title: id == '42' ? '单页作品' : '多页作品',
       author: '画家',
       tags: id == '42' || id == '31' ? const ['原创'] : const [],
@@ -137,11 +143,24 @@ class _PixivRepository extends Fake implements PixivRepository {
   }
 }
 
+class _ViewerSettingsStore extends Fake implements SettingsStore {
+  AppSettings settings = const AppSettings();
+
+  @override
+  AppSettings read() => settings;
+
+  @override
+  Future<void> write(AppSettings next) async {
+    settings = next;
+  }
+}
+
 Future<ProviderContainer> _pumpApp(
   WidgetTester tester,
   _PixivRepository repository,
   AppInterfaceStyle style, {
   ReaderImageSaver? saver,
+  SettingsStore? settings,
 }) async {
   final prefs = await testPreferences();
   final api = FakeJmApi();
@@ -149,6 +168,7 @@ Future<ProviderContainer> _pumpApp(
     ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
+        if (settings != null) settingsStoreProvider.overrideWithValue(settings),
         downloadHistoryProvider.overrideWithValue(MemoryDownloadHistory()),
         jmApiProvider.overrideWithValue(api),
         jmBootstrapProvider.overrideWith((_) async => api),
@@ -233,6 +253,24 @@ void main() {
     );
   });
 
+  testWidgets('Material 长按作品时抽屉覆盖 Dock，末项可点', (tester) async {
+    final container =
+        await _pumpApp(tester, _PixivRepository(), AppInterfaceStyle.metal);
+    container.read(goRouterProvider).go('/pixiv');
+    await tester.pumpAndSettle();
+
+    final dock = find.byType(GlassNavBar).hitTestable();
+    expect(dock, findsOneWidget);
+    await tester.longPress(find.byType(PixivImage).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('保存首图').hitTestable(), findsOneWidget);
+    expect(dock, findsNothing);
+    await tester.tap(find.text('查看详情'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PixivDetailPage), findsOneWidget);
+  });
+
   testWidgets('打开 Pixiv 加载今日排行，搜索后恢复上次选择的榜单', (tester) async {
     final repository = _PixivRepository();
     final container =
@@ -249,6 +287,7 @@ void main() {
 
     await tester.tap(find.text('今日排行'));
     await tester.pumpAndSettle();
+    expect(find.byType(GlassNavBar).hitTestable(), findsNothing);
     await tester.tap(find.byKey(const ValueKey(PixivRankPeriod.weekly)));
     await tester.pumpAndSettle();
     expect(find.text('作品 32'), findsOneWidget);
@@ -287,8 +326,71 @@ void main() {
   });
 
   for (final style in AppInterfaceStyle.values) {
-    testWidgets('Pixiv 设置覆盖 Dock 并对齐设置开关 (${style.name})', (tester) async {
+    testWidgets('分级标签按已同步的等级展示，关闭时清除旧榜单（${style.name}）', (tester) async {
+      final repository = _PixivRepository();
+      final container = await _pumpApp(tester, repository, style,
+          settings: _ViewerSettingsStore());
+      final router = container.read(goRouterProvider);
+      final notifier = container.read(settingsProvider.notifier);
+      router.go('/pixiv');
+      await tester.pumpAndSettle();
+      expect(find.text('R18'), findsNothing);
+      await notifier.setPixivContent(PixivContentLevel.r18);
+      await tester.pumpAndSettle();
+      expect(find.text('R18G'), findsNothing);
+      expect(repository.rankCalls,
+          isNot(contains((PixivRankPeriod.weeklyR18g, 1))));
+      expect(repository.rankCalls, contains((PixivRankPeriod.dailyR18, 1)));
+      final dailyCalls = repository.rankCalls
+          .where((call) => call == (PixivRankPeriod.dailyR18, 1));
+      final countBeforeTap = dailyCalls.length;
+      await tester.tap(find.text('R18'));
+      await tester.pumpAndSettle();
+      expect(dailyCalls, hasLength(countBeforeTap));
+      expect(repository.rankCalls, contains((PixivRankPeriod.weeklyR18, 1)));
+      expect(find.bySemanticsLabel(RegExp('作品分级 R18')), findsOneWidget);
+      await notifier.setPixivContent(PixivContentLevel.r18g);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('R18G'));
+      await tester.pumpAndSettle();
+      expect(repository.rankCalls, contains((PixivRankPeriod.weeklyR18g, 1)));
+      expect(find.bySemanticsLabel(RegExp('作品分级 R18G')), findsOneWidget);
+      await tester.tap(find.byType(PixivImage).first);
+      await tester.pumpAndSettle();
+      expect(repository.artworkCalls.last, '38');
+      expect(
+          find.descendant(
+              of: find.byType(PixivDetailPage), matching: find.text('R18G')),
+          findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+      await notifier.setPixivContent(PixivContentLevel.allAges);
+      await tester.pumpAndSettle();
+      expect(repository.rankCalls.last, (PixivRankPeriod.daily, 1));
+      expect(find.text('作品 38'), findsNothing);
+      expect(find.text('R18G'), findsNothing);
+    });
+
+    testWidgets('Pixiv 首页和 Dock 蓝色随分支切换（${style.name}）', (tester) async {
       final container = await _pumpApp(tester, _PixivRepository(), style);
+      final router = container.read(goRouterProvider);
+      final dock = style == AppInterfaceStyle.liquidGlass
+          ? find.byType(LiquidGlassNavBar)
+          : find.byType(GlassNavBar);
+      ColorScheme palette(Finder f) => Theme.of(tester.element(f)).colorScheme;
+      final home = palette(dock);
+      router.go('/pixiv');
+      await tester.pumpAndSettle();
+      expect(palette(dock).primary, AppColors.pixivLight.primary);
+      expect(palette(find.text('发现')).primary, AppColors.pixivLight.primary);
+      router.go('/mine');
+      await tester.pumpAndSettle();
+      expect(palette(dock).primary, home.primary);
+    });
+
+    testWidgets('Pixiv 设置覆盖 Dock 并对齐设置开关 (${style.name})', (tester) async {
+      final container = await _pumpApp(tester, _PixivRepository(), style,
+          settings: _ViewerSettingsStore());
       container.read(goRouterProvider).go('/pixiv');
       await tester.pumpAndSettle();
       final dock = style == AppInterfaceStyle.liquidGlass
@@ -300,6 +402,43 @@ void main() {
       final settings = find.byType(SettingsPage);
       expect(tester.widget<SettingsPage>(settings).pixivFirst, isTrue);
       expect(dock, findsNothing);
+      const appChannel = MethodChannel('jm_comic/app');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(appChannel, (call) async {
+        calls.add(call);
+        return 1;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(appChannel, null));
+      await tester.tap(find.text('R18 / R18G'));
+      await tester.pumpAndSettle();
+      expect(calls.single.method, 'openPixivViewerSettings');
+      expect(calls.single.arguments, {'dark': false});
+      expect(
+          container.read(settingsProvider).pixivContent, PixivContentLevel.r18);
+      expect(find.text('仅显示全年龄作品'), findsOneWidget);
+      await tester.tap(find.text('仅显示全年龄作品'));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).pixivContent,
+          PixivContentLevel.allAges);
+      AppToast.dismiss();
+      if (style == AppInterfaceStyle.liquidGlass) {
+        Finder groupFor(String title) => find.ancestor(
+              of: find.text(title),
+              matching: find.byType(GlassGroupedSection),
+            );
+        final group = groupFor('启用 Pixiv');
+        expect(group, findsOneWidget);
+        expect(
+          tester.widget<GlassGroupedSection>(group).surfaceStyle,
+          GlassSurfaceStyle.solid,
+        );
+        expect(
+          tester.element(groupFor('Pixiv 资料线路')),
+          same(tester.element(group)),
+        );
+      }
       final list =
           find.descendant(of: settings, matching: find.byType(Scrollable));
       final password = find.text('记住密码（自动登录）');
@@ -468,7 +607,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('从结果进入连续阅读，单页重试，返回后恢复搜索位置', (tester) async {
+  testWidgets('Pixiv 固定横向翻页，单页重试后可恢复搜索位置', (tester) async {
     tester.view
       ..devicePixelRatio = 1
       ..physicalSize = const Size(380, 660);
@@ -477,6 +616,11 @@ void main() {
     final repository = _PixivRepository();
     final container =
         await _pumpApp(tester, repository, AppInterfaceStyle.metal);
+    await tester.runAsync(
+      () => container.read(settingsProvider.notifier).setDefaultReaderMode(
+            'vertical',
+          ),
+    );
     final router = container.read(goRouterProvider);
     router.go('/pixiv');
     await tester.pumpAndSettle();
@@ -502,16 +646,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ReaderHud), findsOneWidget);
     expect(repository.imageCalls, isNot(contains(_image('17', 5))));
-    final reader = find.byType(ScrollReaderView);
-    final readerScrollable =
-        find.descendant(of: reader, matching: find.byType(Scrollable));
-    await tester.scrollUntilVisible(
-      find.byTooltip('重新加载图片'),
-      350,
-      scrollable: readerScrollable,
-    );
-    await _centerOn(tester, find.byTooltip('重新加载图片'));
+    expect(find.byType(ScrollReaderView), findsNothing);
+    expect(find.byTooltip('上下滚动'), findsNothing);
+    expect(find.byTooltip('左右翻页'), findsNothing);
+    final pager = tester.widget<PageTurnView>(find.byType(PageTurnView));
+    pager.controller.jumpToPage(1);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('重新加载图片'));
+    // 缩略图可双击缩放，等手势识别器确认这是一次单击。
+    await tester.pump(kDoubleTapTimeout);
     await tester.pumpAndSettle();
     expect(
       repository.imageCalls.where((uri) => uri == _image('17', 1)),
@@ -586,28 +729,23 @@ void main() {
 
     final filters = find.byWidgetPredicate(
       (widget) =>
-          widget is GlassTabBar && widget.tabs.any((tab) => tab.label == '漫画'),
+          widget is GlassSegmentedControl &&
+          widget.segments.any((segment) => segment.label == '漫画'),
     );
-    final filter = tester.widget<GlassTabBar>(filters);
+    final filter = tester.widget<GlassSegmentedControl>(filters);
     expect(filter.quality, GlassQuality.premium);
-    expect(filter.backgroundQuality, GlassQuality.premium);
-    expect(filter.settings!.lensModel, GlassLensModel.paraxial);
-    expect(filter.settings!.blur, greaterThan(0));
-    expect(filter.settings!.frost, 0);
-    expect(filter.barHeight, 42);
-    expect(filter.innerBlur, 0);
-    expect(filter.pressScale, 1.0);
-    expect(
-      filter.indicatorExpansion,
-      const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-    );
-    expect(filter.indicatorSettings, AppGlassTheme.dockIndicatorLens);
+    expect(filter.settings, isNull);
+    expect(filter.indicatorSettings, isNull);
+    expect(filter.dragBehavior, SegmentDragBehavior.selectIndicator);
     expect(
       tester.getTopLeft(filters).dy - tester.getBottomLeft(find.text('原创')).dy,
       greaterThan(8),
     );
     expect(find.byTooltip('搜索说明'), findsNothing);
     expect(find.byTooltip('Pixiv 线路：自动优选'), findsOneWidget);
+
+    expect(find.text('R18'), findsNothing);
+    expect(find.text('R18G'), findsNothing);
 
     await tester.tap(find.text('原创'));
     await tester.pumpAndSettle();
@@ -706,17 +844,18 @@ void main() {
     final slider = tester.widget<GlassSlider>(find.byType(GlassSlider));
     expect(slider.settings, isNull);
     expect(slider.quality, isNull);
-    await tester.tap(find.byType(GlassPullDownButton));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('保存当页原图'));
+    expect(
+      find.descendant(of: reader, matching: find.byTooltip('更多')),
+      findsNothing,
+    );
+    await tester.tap(find.byTooltip('保存当页原图'));
     await tester.pumpAndSettle();
     expect(saver.files['Pixiv_42_p0.png'], repository.png);
     expect(find.byType(GlassToast), findsOneWidget);
     AppToast.dismiss();
 
-    final scroll =
-        tester.widget<ScrollReaderView>(find.byType(ScrollReaderView));
-    scroll.controller.jumpTo(scroll.controller.position.maxScrollExtent);
+    final pager = tester.widget<PageTurnView>(find.byType(PageTurnView));
+    pager.controller.jumpToPage(1);
     await tester.pumpAndSettle();
     expect(find.text('阅读完毕'), findsOneWidget);
     await tester.tap(find.text('返回详情'));
@@ -741,25 +880,90 @@ void main() {
       repository,
       AppInterfaceStyle.liquidGlass,
     );
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final systemModes = <String>[];
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemChrome.setEnabledSystemUIMode') {
+        systemModes.add(call.arguments as String);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
     container.read(goRouterProvider).go('/pixiv/artwork/17/read?page=3');
     await tester.pumpAndSettle();
     expect(find.text('多页作品 · 第 3/6 页'), findsOneWidget);
     expect(find.text('已读 3/6'), findsOneWidget);
     expect(repository.artworkCalls, ['17']);
+    final page = find.byWidgetPredicate(
+      (widget) => widget is PixivImage && widget.semanticLabel == '第 3 张图片',
+    );
+    final pageRect = tester.getRect(page);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(find.text('已读 3/6'), findsNothing);
-    await tester.tapAt(tester.getCenter(find.byType(ScrollReaderView)));
+    expect(tester.getRect(page), pageRect);
+    await tester.tapAt(tester.getCenter(find.byType(PageTurnView)));
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
     expect(find.text('已读 3/6'), findsOneWidget);
+    expect(tester.getRect(page), pageRect);
+    expect(systemModes, ['SystemUiMode.edgeToEdge']);
   });
 
-  testWidgets('Pixiv 逐页切换、缩放锁定和交互侧滑', (tester) async {
+  testWidgets('双指微移立即缩放，单指接续平移，缩回后横滑可翻页', (tester) async {
     final container = await _pumpApp(
       tester,
       _PixivRepository()..failSecondImage = false,
       AppInterfaceStyle.liquidGlass,
+    );
+    container.read(goRouterProvider).go('/pixiv/artwork/17/read');
+    await tester.pumpAndSettle();
+    final view = find.byType(PageTurnView);
+    final pager = tester.widget<PageTurnView>(view).controller;
+    final image = find.byWidgetPredicate(
+      (w) => w is PixivImage && w.semanticLabel == '第 1 张图片',
+    );
+    final original = tester.getRect(image);
+    final center = original.center;
+    final left = await tester.startGesture(center - const Offset(50, 0));
+    final right = await tester.startGesture(center + const Offset(50, 0));
+    await tester.pump();
+    await left.moveBy(const Offset(-2, 0));
+    await right.moveBy(const Offset(2, 0));
+    await tester.pump();
+    expect(tester.getRect(image).width, closeTo(original.width * 1.04, .01));
+    expect((tester.getCenter(image) - center).distance, lessThan(.01));
+    await left.moveBy(const Offset(-48, 0));
+    await right.moveBy(const Offset(48, 0));
+    await tester.pump();
+    expect(tester.getRect(image).width, closeTo(original.width * 2, .01));
+    await right.up();
+    await left.moveBy(const Offset(15, 8));
+    await tester.pump();
+    expect(tester.getCenter(image).dx, closeTo(center.dx + 15, .01));
+    expect(pager.page, 0);
+    final other = await tester.startGesture(center + const Offset(100, 0));
+    await other.moveTo(center - const Offset(20, 0));
+    await other.cancel();
+    await left.up();
+    await tester.pumpAndSettle();
+    expect(tester.getRect(image), original);
+    expect(tester.widget<PageTurnView>(view).physics, isNull);
+    await tester.drag(view, Offset(-original.width * .75, 0));
+    await tester.pumpAndSettle();
+    expect(pager.page, 1);
+  });
+
+  testWidgets('Pixiv 逐页切换、缩放锁定和交互侧滑', (tester) async {
+    final saver = MemoryReaderImageSaver();
+    final container = await _pumpApp(
+      tester,
+      _PixivRepository()..failSecondImage = false,
+      AppInterfaceStyle.liquidGlass,
+      saver: saver,
     );
     final router = container.read(goRouterProvider);
     router.go('/pixiv/artwork/17');
@@ -769,13 +973,6 @@ void main() {
 
     final reader = find.byType(PixivReaderPage);
     final route = ModalRoute.of(tester.element(reader))!;
-    final more =
-        find.descendant(of: reader, matching: find.byType(GlassPullDownButton));
-    await tester.tap(more);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('翻页方式'));
-    await tester.pumpAndSettle();
-
     final view = find.byType(PageTurnView);
     final pager = tester.widget<PageTurnView>(view).controller;
     final next = tester.getTopRight(view) + const Offset(-100, 250);
@@ -785,6 +982,10 @@ void main() {
     expect(pager.page, inExclusiveRange(0, 1));
     await tester.pumpAndSettle();
     expect(find.text('多页作品 · 第 2/6 页'), findsOneWidget);
+    await tester.tap(find.byTooltip('保存当页原图'));
+    await tester.pumpAndSettle();
+    expect(saver.files.keys, ['Pixiv_17_p1.png']);
+    AppToast.dismiss();
 
     await tester.runAsync(
       () =>

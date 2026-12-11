@@ -4,7 +4,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/di/providers.dart';
+import '../../data/local/settings_store.dart';
 import '../../data/models/pixiv_artwork.dart';
+import '../../data/sources/pixiv_image_mirror.dart';
 
 final pixivSearchProvider =
     NotifierProvider.autoDispose<PixivSearchController, PixivSearchState>(
@@ -23,6 +25,50 @@ final pixivImageProvider =
   final token = CancelToken();
   ref.onDispose(token.cancel);
   return ref.watch(pixivRepositoryProvider).loadImage(uri, cancelToken: token);
+});
+
+// Only mounted while the corresponding rating chip is available. A tap can
+// join the pending request instead of starting the same ranking a second time.
+final pixivFirstRankProvider = FutureProvider.autoDispose
+    .family<PixivSearchPage, PixivRankPeriod>((ref, period) async {
+  final level = ref.watch(settingsProvider.select((s) => s.pixivContent));
+  if (!period.availableFor(level)) throw PixivFailure.unavailable;
+  final token = CancelToken();
+  ref.onDispose(token.cancel);
+  return ref
+      .watch(pixivRepositoryProvider)
+      .ranking(period, 1, cancelToken: token);
+});
+
+// Warm only the small first-screen thumbnails. Visible tiles share the same
+// image providers and can immediately start any requests still in the queue.
+final pixivRankPreviewProvider = FutureProvider.autoDispose
+    .family<void, PixivRankPeriod>((ref, period) async {
+  var disposed = false;
+  ref.onDispose(() => disposed = true);
+  final page = await ref.watch(pixivFirstRankProvider(period).future);
+  final queue = page.items
+      .take(8)
+      .map((item) => item.thumbnail)
+      .where(PixivImageMirror.isThumbnail)
+      .iterator;
+  Future<void> worker() async {
+    while (!disposed && queue.moveNext()) {
+      final provider = pixivImageProvider(queue.current).future;
+      final subscription = ref.listen(provider, (_, __) {});
+      try {
+        await subscription.read();
+      } on PixivFailure {
+        // Let the visible tile retry through a fresh provider.
+      } on DioException catch (error) {
+        if (!CancelToken.isCancel(error)) rethrow;
+      } finally {
+        subscription.close();
+      }
+    }
+  }
+
+  await Future.wait([worker(), worker()]);
 });
 
 class PixivSearchState {
@@ -54,8 +100,15 @@ class PixivSearchController extends AutoDisposeNotifier<PixivSearchState> {
     return const PixivSearchState();
   }
 
-  Future<void> discover(PixivRankPeriod period) =>
-      _start(PixivSearchState(period: period, nextPage: 1));
+  Future<void> discover(PixivRankPeriod period, {bool usePreview = false}) {
+    final provider = pixivFirstRankProvider(period);
+    if (usePreview && (state.period == period || ref.read(provider).hasError)) {
+      ref.invalidate(provider);
+    }
+    _active?.cancel();
+    return _load(PixivSearchState(period: period, nextPage: 1), 1,
+        firstPage: usePreview ? ref.read(provider.future) : null);
+  }
 
   Future<void> submit(String query) =>
       _start(PixivSearchState(query: query, nextPage: 1));
@@ -75,7 +128,8 @@ class PixivSearchController extends AutoDisposeNotifier<PixivSearchState> {
     await _load(current, page);
   }
 
-  Future<void> _load(PixivSearchState previous, int pageNumber) async {
+  Future<void> _load(PixivSearchState previous, int pageNumber,
+      {Future<PixivSearchPage>? firstPage}) async {
     final token = CancelToken();
     _active = token;
     state = PixivSearchState(
@@ -88,13 +142,15 @@ class PixivSearchController extends AutoDisposeNotifier<PixivSearchState> {
     );
     try {
       final repository = ref.read(pixivRepositoryProvider);
-      final page = await switch ((previous.period, previous.authorId)) {
-        (final period?, _) =>
-          repository.ranking(period, pageNumber, cancelToken: token),
-        (_, final author?) =>
-          repository.authorWorks(author, pageNumber, cancelToken: token),
-        _ => repository.search(previous.query, pageNumber, cancelToken: token),
-      };
+      final page = await (firstPage ??
+          switch ((previous.period, previous.authorId)) {
+            (final period?, _) =>
+              repository.ranking(period, pageNumber, cancelToken: token),
+            (_, final author?) =>
+              repository.authorWorks(author, pageNumber, cancelToken: token),
+            _ =>
+              repository.search(previous.query, pageNumber, cancelToken: token),
+          });
       if (token.isCancelled) return;
       final seen = previous.items.map((item) => item.id).toSet();
       state = PixivSearchState(

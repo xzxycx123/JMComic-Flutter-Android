@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/theme/interface_style_scope.dart';
 import '../../core/ui/glass/app_glass_page.dart';
 import '../../data/local/settings_store.dart';
@@ -41,33 +42,37 @@ class _ShellPageState extends ConsumerState<ShellPage> {
 
     final hideDock = navigationShell.currentIndex == 1 &&
         MediaQuery.viewInsetsOf(context).bottom > 0;
+    final theme = navigationShell.currentIndex == 1
+        ? AppTheme.pixiv(Theme.of(context).brightness, context.interfaceStyle)
+        : Theme.of(context);
 
-    if (context.isLiquidGlass) {
-      return GlassScaffold(
-        extendBody: true,
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        background: const AppGlassBackground(),
-        statusBarStyle: GlassStatusBarStyle.auto,
-        body: body,
-        bottomBar: hideDock
-            ? null
-            : LiquidGlassNavBar(
-                currentIndex: navigationShell.currentIndex,
-                showPixiv: pixiv,
-                onSelect: selectBranch,
-              ),
-      );
-    }
-
-    return Scaffold(
-      extendBody: true,
-      body: body,
-      bottomNavigationBar: hideDock
-          ? null
-          : GlassNavBar(
-              currentIndex: navigationShell.currentIndex,
-              showPixiv: pixiv,
-              onSelect: selectBranch,
+    return Theme(
+      data: theme,
+      child: context.isLiquidGlass
+          ? GlassScaffold(
+              extendBody: true,
+              backgroundColor: theme.colorScheme.surface,
+              background: const AppGlassBackground(),
+              statusBarStyle: GlassStatusBarStyle.auto,
+              body: body,
+              bottomBar: hideDock
+                  ? null
+                  : LiquidGlassNavBar(
+                      currentIndex: navigationShell.currentIndex,
+                      showPixiv: pixiv,
+                      onSelect: selectBranch,
+                    ),
+            )
+          : Scaffold(
+              extendBody: true,
+              body: body,
+              bottomNavigationBar: hideDock
+                  ? null
+                  : GlassNavBar(
+                      currentIndex: navigationShell.currentIndex,
+                      showPixiv: pixiv,
+                      onSelect: selectBranch,
+                    ),
             ),
     );
   }

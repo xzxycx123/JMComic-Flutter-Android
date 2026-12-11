@@ -64,6 +64,7 @@ class HomeFeedNotifier extends AsyncNotifier<HomeFeed> {
 
   @override
   Future<HomeFeed> build() async {
+    _disposed = false;
     ref.onDispose(() {
       _disposed = true;
       _prewarmTimer?.cancel();

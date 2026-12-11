@@ -239,9 +239,10 @@ class _CollectPageState extends ConsumerState<CollectPage> {
     if (!mounted) return;
     if (report == null) {
       final error = ref.read(favoritesSyncProvider).lastError ?? '未知错误';
-      AppToast.show(
+      AppToast.showError(
         context,
-        '同步失败：$error',
+        '同步失败',
+        error,
         duration: const Duration(seconds: 4),
       );
       return;

@@ -451,7 +451,13 @@ void main() {
       await pumpPage(tester, api: api);
 
       expect(find.textContaining('读取签到记录失败'), findsOneWidget);
+      expect(find.textContaining('网络开小差了'), findsNothing);
+      await tester.tap(find.text('查看错误日志'));
+      await tester.pumpAndSettle();
       expect(find.textContaining('网络开小差了'), findsOneWidget);
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('网络开小差了'), findsNothing);
       expect(find.text('线路设置'), findsOneWidget, reason: '失败态要能去换线路');
 
       api

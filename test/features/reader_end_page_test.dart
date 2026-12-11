@@ -910,6 +910,9 @@ void main() {
 
     expect(find.text('测试本'), findsOneWidget);
     expect(find.textContaining('下载失败'), findsOneWidget);
+    expect(find.textContaining('第 1 页没有取到'), findsNothing);
+    await tester.tap(find.text('查看错误日志'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('第 1 页没有取到'), findsOneWidget);
   });
 

@@ -4,8 +4,8 @@ import 'package:flutter/rendering.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/app_config.dart';
-import '../../../core/icons/app_icons.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/ui/error_log.dart';
 import '../../../core/ui/glass/app_glass.dart';
 import '../../../core/utils/author_name.dart';
 import '../../../data/models/jm_album_summary.dart';
@@ -43,7 +43,6 @@ class ResultGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return NotificationListener<ScrollNotification>(
       onNotification: _onScroll,
       child: CustomScrollView(
@@ -82,15 +81,7 @@ class ResultGrid extends StatelessWidget {
                         child: AppProgressIndicator.circular(strokeWidth: 2.4),
                       )
                     : error != null
-                        ? AppButton.text(
-                            onPressed: onRetry,
-                            leadingIcon: SvgIcon(
-                              AppIcons.refresh,
-                              size: 16,
-                              color: scheme.primary,
-                            ),
-                            label: '加载失败，点此重试',
-                          )
+                        ? LoadMoreError(error: error!, onRetry: onRetry)
                         : const SizedBox(height: 8),
               ),
             ),

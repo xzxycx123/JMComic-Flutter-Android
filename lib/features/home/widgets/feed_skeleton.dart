@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/icons/app_icons.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/ui/error_log.dart';
 import '../../../core/ui/glass/app_glass.dart';
 
 /// shimmer 骨架块（不引图片素材，纯代码绘制）。
@@ -153,6 +154,7 @@ class EmptyState extends StatelessWidget {
     this.imageAsset,
     this.imageHeight = 92,
     this.description,
+    this.error,
     this.actionLabel,
     this.onAction,
   }) : assert(
@@ -168,6 +170,7 @@ class EmptyState extends StatelessWidget {
   final double imageHeight;
   final String title;
   final String? description;
+  final Object? error;
   final String? actionLabel;
   final VoidCallback? onAction;
 
@@ -237,6 +240,7 @@ class EmptyState extends StatelessWidget {
                 cornerRadius: AppColors.radiusPill,
               ),
             ],
+            if (error != null) ErrorLogButton(error!),
           ],
         );
 

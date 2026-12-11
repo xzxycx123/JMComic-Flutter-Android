@@ -42,6 +42,7 @@ class AlbumPage extends ConsumerWidget {
     final detail = ref.watch(albumDetailProvider(albumId));
 
     return detail.when(
+      skipLoadingOnRefresh: false,
       loading: () => _AlbumScaffold(
         albumId: albumId,
         body: const Center(child: MascotLoading(label: '正在加载详情')),
@@ -51,9 +52,12 @@ class AlbumPage extends ConsumerWidget {
         body: EmptyState(
           illustration: AppIllustrations.errorNetwork,
           title: '详情加载失败',
-          description: '$error',
+          error: error,
           actionLabel: '重试',
-          onAction: () => ref.invalidate(albumDetailProvider(albumId)),
+          onAction: () {
+            retryFailedBootstrap(ref);
+            ref.invalidate(albumDetailProvider(albumId));
+          },
         ),
       ),
       data: (album) => _AlbumContent(album: album),
@@ -191,7 +195,7 @@ class _AlbumContentState extends ConsumerState<_AlbumContent> {
         unawaited(context.push<void>('/download'));
       }
     } catch (error) {
-      if (context.mounted) AppToast.show(context, '加入队列失败：$error');
+      if (context.mounted) AppToast.showError(context, '加入队列失败', error);
     }
   }
 
@@ -551,7 +555,7 @@ class _InteractionBar extends ConsumerWidget {
     final ok = await pending;
     if (!context.mounted || ok) return;
     final error = ref.read(albumLikeProvider(album.id)).error ?? '未知错误';
-    AppToast.show(context, '点赞失败：$error');
+    AppToast.showError(context, '点赞失败', error);
   }
 
   Future<void> _comment(BuildContext context, WidgetRef ref) async {

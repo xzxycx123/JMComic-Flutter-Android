@@ -58,15 +58,10 @@
 
 | 文件名 | 来源（`img/`） | 用途 / 出现位置 |
 |---|---|---|
-| `app_icon.png` (512²) | `mascot/app_icon_512.png` | 关于页图标；Android 桌面图标由脚本派生到 `mipmap-*/ic_launcher.png`；启动屏居中位图 |
-| `mark_default.png` | `mascot/app_icon_512.png` | 方形吉祥物兜底 |
-| `mark_newyear.png` / `mark_halloween.png` / `mark_xmas.png` / `mark_sakura.png` / `mark_pink.png` | `mascot/mark_*_256.png` | 我的页头像等：按月份自动切换（1 月新年 / 3-4 月樱花 / 10 月万圣 / 12 月圣诞）；首页 AppBar 改用 `brand_logo.png` |
-| `brand_banner.png` (1000×400) | `brand/brand.png`（容器是 PNG、内容是 WebP，脚本转真 PNG） | 关于页顶部品牌横幅 |
-| `brand_logo.png` (128²) | `brand/brand.png` 左侧方形 mark 按 alpha 紧裁后居中补方 | **首页 AppBar 品牌标记**（`BrandMark(asset: AppImages.brandLogo)`） |
+| `app_icon.png` (384²) | `comic_viewer/app_icon.png` (1024²) | 首页、我的、关于页共用；同一原图派生 Android 桌面图标和启动图。 |
 | `loading_cat.gif` (96×72) | `loading/loading_cat_96_alpha.gif` | 紧凑内联加载（阅读器 HUD 附近） |
 | `loading_cat_large.gif` (160×120) | `loading/loading_cat_160_alpha.gif` | 详情页 / 章节加载中的黑猫动图 |
 | `loading_cat_frame.png` | `loading/loading_cat_frame1_alpha.png` | 动图解码失败时的静态兜底 |
-| `qr_app.png` (400²) | `ui/qr_app.png` | 关于页官方 APP 二维码卡片 |
 | `badge_new.png` | `ui/icon_new.png` | 列表卡片右上角 NEW 角标（`adddate` 7 天内） |
 | `badge_hot.png` / `badge_day.png` / `badge_week.png` | `ui/icon_hot|day|week.png` | 首页排序条（人气推荐 / 日榜 / 周榜） |
 | `rocket.png` (280²) | `ui/icon_rocket_280.png` | 下载页空态主图 |

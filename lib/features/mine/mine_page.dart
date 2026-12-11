@@ -176,7 +176,7 @@ class MinePage extends ConsumerWidget {
             ),
             _SettingTile(
               icon: AppIcons.check,
-              title: '关于 JMComic',
+              title: '关于 ${AppConfig.appName}',
               value: update.currentVersion.isKnown
                   ? update.currentVersion.display
                   : 'v${AppConfig.appVersion}',
@@ -213,12 +213,15 @@ class MinePage extends ConsumerWidget {
   Future<void> _syncFavorites(BuildContext context, WidgetRef ref) async {
     final report = await ref.read(favoritesSyncProvider.notifier).syncNow();
     if (!context.mounted) return;
+    if (report == null) {
+      final error = ref.read(favoritesSyncProvider).lastError ?? '未知错误';
+      AppToast.showError(context, '同步失败', error);
+      return;
+    }
     AppToast.show(
       context,
-      report == null
-          ? '同步失败：${ref.read(favoritesSyncProvider).lastError ?? '未知错误'}'
-          : '同步完成：云端 ${report.serverCount} 本 · 拉回 ${report.addedToLocal} 本'
-              ' · 上传 ${report.pushed} 本',
+      '同步完成：云端 ${report.serverCount} 本 · 拉回 ${report.addedToLocal} 本'
+      ' · 上传 ${report.pushed} 本',
       duration: const Duration(seconds: 4),
     );
   }
@@ -259,11 +262,13 @@ class MinePage extends ConsumerWidget {
     if (!context.mounted) return;
     final release = state.release;
     if (release == null) {
+      if (state.phase == UpdatePhase.failed) {
+        AppToast.showError(context, '检查失败', state.message);
+        return;
+      }
       AppToast.show(
         context,
-        state.phase == UpdatePhase.failed
-            ? '检查失败：${state.message}'
-            : '已是最新版本 ${state.currentVersion.display}',
+        '已是最新版本 ${state.currentVersion.display}',
         duration: const Duration(seconds: 4),
       );
       return;

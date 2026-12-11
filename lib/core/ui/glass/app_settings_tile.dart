@@ -7,6 +7,29 @@ import '../../theme/app_typography.dart';
 import '../../theme/interface_style_scope.dart';
 import 'app_progress_indicator.dart';
 
+class AppSettingsGroup extends StatelessWidget {
+  const AppSettingsGroup({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.isLiquidGlass) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      );
+    }
+    return GlassGroupedSection(
+      margin: const EdgeInsets.only(bottom: 8),
+      shape:
+          const LiquidRoundedSuperellipse(borderRadius: AppColors.radiusCard),
+      surfaceStyle: GlassSurfaceStyle.solid,
+      children: children,
+    );
+  }
+}
+
 class AppSettingsTile extends StatelessWidget {
   const AppSettingsTile({
     super.key,
@@ -74,22 +97,22 @@ class AppSettingsTile extends StatelessWidget {
     final activate = busy ? null : onTap;
 
     if (context.isLiquidGlass) {
-      return GlassGroupedSection(
-        margin: const EdgeInsets.only(bottom: 8),
-        shape:
-            const LiquidRoundedSuperellipse(borderRadius: AppColors.radiusCard),
-        surfaceStyle: GlassSurfaceStyle.solid,
-        children: [
-          GlassListTile(
-            contentPadding: _insets,
-            leading: leading,
-            title: label,
-            subtitle: subtitle,
-            trailing: accessory,
-            onTap: activate,
-          ),
-        ],
+      final tile = GlassListTile(
+        contentPadding: _insets,
+        leading: leading,
+        title: label,
+        subtitle: subtitle,
+        trailing: accessory ??
+            (activate == null
+                ? null
+                : SvgIcon(AppIcons.forward,
+                    size: 16, color: scheme.onSurfaceVariant)),
+        onTap: activate,
       );
+      return InheritedGlassSurfaceStyle.maybeOf(context) ==
+              GlassSurfaceStyle.solid
+          ? tile
+          : AppSettingsGroup(children: [tile]);
     }
     final radius = BorderRadius.circular(AppColors.radiusCard);
     return Padding(

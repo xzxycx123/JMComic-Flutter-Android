@@ -42,17 +42,6 @@ class AppGlassTheme {
       .ios27Indicator
       .copyWith(chromaticAberration: dockIndicatorDispersion);
 
-  static LiquidGlassSettings inlineTabTrack(BuildContext context) =>
-      LiquidGlassSettings.ios27(context).copyWith(
-        lensModel: GlassLensModel.paraxial,
-        refractiveIndex: 1.24,
-        thickness: 32,
-        blur: 6,
-        frost: 0,
-        rimShade: 1,
-        rimLight: 1,
-      );
-
   factory AppGlassTheme.of(BuildContext context, {bool reader = false}) =>
       AppGlassTheme._(
         reader ? AppColors.darkScheme : Theme.of(context).colorScheme,
@@ -117,5 +106,10 @@ class AppGlassTheme {
         blur: 9,
         thickness: 8,
         chromaticAberration: 0,
+      );
+
+  LiquidGlassSettings dock(BuildContext context) =>
+      LiquidGlassSettings.ios27(context).copyWith(
+        backerColor: scheme.surface.withValues(alpha: .92),
       );
 }

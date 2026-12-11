@@ -15,6 +15,7 @@ import '../album/widgets/chapter_tile.dart';
 import 'pixiv_image.dart';
 import 'pixiv_page.dart';
 import 'pixiv_providers.dart';
+import 'pixiv_rating_badge.dart';
 import 'pixiv_reader_page.dart';
 import 'pixiv_save.dart';
 
@@ -27,6 +28,7 @@ class PixivDetailPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = pixivArtworkProvider(id);
     return ref.watch(provider).when(
+          skipLoadingOnRefresh: false,
           data: (artwork) => _ArtworkContent(id: id, artwork: artwork),
           loading: () => AppGlassPage(
             appBar: AppGlassAppBar(
@@ -149,7 +151,7 @@ class _ArtworkContentState extends ConsumerState<_ArtworkContent> {
               children: [
                 FlexibleSpaceBar(
                   background: _CoverHeader(
-                    cover: cover.thumbnail ?? cover.image,
+                    cover: artwork.cover ?? cover.thumbnail ?? cover.image,
                     artwork: artwork,
                     onAuthor: artwork.authorId == null
                         ? null
@@ -174,28 +176,34 @@ class _ArtworkContentState extends ConsumerState<_ArtworkContent> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (artwork.tags.isNotEmpty) ...[
+                  if (artwork.tags.isNotEmpty ||
+                      artwork.rating != PixivContentLevel.allAges) ...[
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        if (artwork.rating != PixivContentLevel.allAges)
+                          PixivRatingBadge(artwork.rating),
                         for (final tag in artwork.tags)
-                          AppChip(
-                            kind: AppChipKind.action,
-                            cornerRadius: AppColors.radiusPill,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 5,
+                          if (!RegExp(r'^R-?18G?$', caseSensitive: false)
+                              .hasMatch(tag))
+                            AppChip(
+                              kind: AppChipKind.action,
+                              cornerRadius: AppColors.radiusPill,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 5,
+                              ),
+                              label: Text(
+                                tag,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.caption,
+                              ),
+                              semanticLabel: '搜索标签 $tag',
+                              onTap: () => _explore(tag),
                             ),
-                            label: Text(
-                              tag,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTypography.caption,
-                            ),
-                            semanticLabel: '搜索标签 $tag',
-                            onTap: () => _explore(tag),
-                          ),
                       ],
                     ),
                     const SizedBox(height: 14),

@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.webkit.WebView
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -30,6 +31,18 @@ class MainActivity : FlutterActivity() {
     private val appChannelName = "jm_comic/app"
     private val readerImageChannelName = "jm_comic/reader_image_store"
     private val relativePath = "${Environment.DIRECTORY_DOCUMENTS}/JMComics/"
+    private var pendingViewer: MethodChannel.Result? = null
+
+    @Deprecated("FlutterActivity dispatches plugin results via onActivityResult.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != PixivViewerActivity.REQUEST) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val level = data?.getIntExtra(PixivViewerActivity.LEVEL_EXTRA, -1)
+        pendingViewer?.success(if (resultCode == RESULT_OK) level else null)
+        pendingViewer = null
+    }
 
     /** 内置 PDF 阅读器：同一时刻只保留一份打开的 PdfRenderer（Dart 侧也只读一个文件）。 */
     private var pdfRenderer: PdfRenderer? = null
@@ -144,6 +157,23 @@ class MainActivity : FlutterActivity() {
                             result.success(info.versionName ?: "")
                         } catch (error: Exception) {
                             result.error("version_failed", error.message, null)
+                        }
+                    }
+                    "openPixivViewerSettings" -> {
+                        if (pendingViewer != null) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        pendingViewer = result
+                        runCatching {
+                            check(WebView.getCurrentWebViewPackage() != null)
+                            val intent = Intent(this, PixivViewerActivity::class.java)
+                                .putExtra(PixivViewerActivity.DARK_EXTRA, call.argument<Boolean>("dark") == true)
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(intent, PixivViewerActivity.REQUEST)
+                        }.onFailure {
+                            pendingViewer = null
+                            result.error("viewer_unavailable", "无法启动系统 WebView", null)
                         }
                     }
                     "openUrl" -> {

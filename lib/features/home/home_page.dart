@@ -4,10 +4,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/constants/jm_constants.dart';
+import '../../core/di/providers.dart';
 import '../../core/icons/app_icons.dart';
 import '../../core/icons/app_images.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/ui/error_log.dart';
 import '../../core/ui/glass/app_glass.dart';
 import '../../data/local/settings_store.dart';
 import '../../data/models/home_feed.dart';
@@ -98,13 +100,17 @@ class _HomePageState extends ConsumerState<HomePage> {
                 title: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    // 品牌标记走 img/brand 切出来的方形 mark（不是季节吉祥物）。
-                    const BrandMark(asset: AppImages.brandLogo, size: 26),
+                    const BrandMark(size: 26),
                     const SizedBox(width: 8),
-                    Text(
-                      AppConfig.appName,
-                      style: AppTypography.wordmark
-                          .copyWith(color: scheme.onSurface),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          AppConfig.appName,
+                          style: AppTypography.wordmark
+                              .copyWith(color: scheme.onSurface),
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -128,6 +134,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                 ],
               ),
               ...feedState.when(
+                skipLoadingOnRefresh: false,
                 loading: () => <Widget>[
                   const SliverFillRemaining(
                     hasScrollBody: true,
@@ -136,14 +143,19 @@ class _HomePageState extends ConsumerState<HomePage> {
                 ],
                 error: (error, stackTrace) => <Widget>[
                   SliverFillRemaining(
-                    hasScrollBody: false,
+                    hasScrollBody: true,
                     child: EmptyState(
                       illustration: AppIllustrations.errorNetwork,
                       title: '线路暂时不可用',
-                      description: '$error',
+                      error: error,
                       actionLabel: '重新加载',
-                      onAction: () =>
-                          ref.read(homeFeedProvider.notifier).refresh(),
+                      onAction: () {
+                        retryFailedBootstrap(ref);
+                        if (ref.read(homeRepositoryProvider).hasError) {
+                          ref.invalidate(homeRepositoryProvider);
+                        }
+                        ref.invalidate(homeFeedProvider);
+                      },
                     ),
                   ),
                 ],
@@ -474,18 +486,10 @@ class _GridFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    if (error != null) {
+    if (error != null && !loading) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 18),
-        child: Center(
-          child: AppButton.text(
-            onPressed: onRetry,
-            leadingIcon:
-                SvgIcon(AppIcons.refresh, size: 16, color: scheme.primary),
-            label: '加载失败，点此重试',
-          ),
-        ),
+        child: Center(child: LoadMoreError(error: error!, onRetry: onRetry)),
       );
     }
     if (loading) {

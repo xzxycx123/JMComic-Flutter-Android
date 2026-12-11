@@ -9,6 +9,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_glass_theme.dart';
 import '../theme/app_typography.dart';
 import '../theme/interface_style_scope.dart';
+import 'error_log.dart';
 import 'glass/app_button.dart';
 import 'glass/app_surface.dart';
 
@@ -26,6 +27,23 @@ class AppToast {
   static GlobalKey<_ToastBubbleState>? _bubbleKey;
   static Timer? _timer;
   static int _token = 0;
+
+  static void showError(
+    BuildContext context,
+    String message,
+    Object error, {
+    Duration duration = const Duration(seconds: 4),
+  }) {
+    show(
+      context,
+      message,
+      duration: duration,
+      actionLabel: errorLogLabel,
+      onAction: () {
+        if (context.mounted) showErrorLog(context, error);
+      },
+    );
+  }
 
   /// [actionLabel] 非空时多停留一会儿（给人点「撤销」的机会）。
   static void show(

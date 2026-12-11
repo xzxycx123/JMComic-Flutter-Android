@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/constants/jm_constants.dart';
+import '../../core/di/providers.dart';
 import '../../core/icons/app_icons.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/ui/glass/app_glass.dart';
@@ -203,6 +204,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               child: NotificationListener<ScrollNotification>(
                 onNotification: _handleScroll,
                 child: resultState.when(
+                  skipLoadingOnRefresh: false,
                   loading: () => const Center(
                     child: SizedBox(
                       width: 26,
@@ -213,9 +215,13 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   error: (error, stackTrace) => EmptyState(
                     illustration: AppIllustrations.errorNetwork,
                     title: '搜索失败',
-                    description: '$error',
+                    error: error,
                     actionLabel: '重试',
-                    onAction: () => _submit(_controller.text),
+                    onAction: () {
+                      retryFailedBootstrap(ref);
+                      _focusNode.unfocus();
+                      unawaited(ref.read(searchControllerProvider.notifier).retry());
+                    },
                   ),
                   data: (results) {
                     if (results == null) {

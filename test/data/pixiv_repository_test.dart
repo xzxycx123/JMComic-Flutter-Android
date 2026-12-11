@@ -105,6 +105,253 @@ PixivRepository _repository(_PixivAdapter adapter) {
 }
 
 void main() {
+  test('缩略图限流，排队取消不触发网络，超时只补一次且不下载原图', () async {
+    final release = Completer<void>();
+    final adapter = _PixivAdapter((request) async {
+      await release.future;
+      throw DioException(
+          requestOptions: request, type: DioExceptionType.receiveTimeout);
+    });
+    final dio = Dio()..httpClientAdapter = adapter;
+    addTearDown(dio.close);
+    final mirror = PixivImageMirror(PixivApiClient(dio));
+    Future<Uint8List> load(int id, [CancelToken? token]) => mirror.load(
+        Uri.https('i.pximg.net', '/c/360x360_70/${id}_p0_square1200.jpg'),
+        preferredHost: '',
+        mirrorsOnly: true,
+        cancelToken: token);
+    final active = [
+      for (var id = 1; id <= 4; id++)
+        expectLater(load(id), throwsA(PixivFailure.image))
+    ];
+    final token = CancelToken();
+    final queued = load(5, token);
+    token.cancel();
+    await expectLater(queued, throwsA(isA<DioException>()));
+    release.complete();
+    await Future.wait(active);
+    expect(adapter.requests, hasLength(16));
+    expect(
+        adapter.requests.every((r) =>
+            r.uri.path.contains('/c/360x360_70/') &&
+            !r.uri.path.contains('/5_p')),
+        isTrue);
+  });
+
+  test('用已校验的完整列表清单打开多页作品，缺页或过期则重新请求并区分 403', () async {
+    final adapter = _PixivAdapter((request) {
+      if (request.uri.path.endsWith('/illust')) {
+        return ResponseBody.fromString('', 403);
+      }
+      return _rawJson({
+        'illusts': [
+          for (final id in [12, 13])
+            {
+              ..._appHit(id),
+              'width': 640,
+              'height': 720,
+              'x_restrict': 1,
+              'restriction_attributes': ['restricted_mode'],
+              'meta_pages': [
+                for (var i = 0; i < (id == 12 ? 2 : 1); i++)
+                  {
+                    'image_urls': {'original': _image('$id', i)}
+                  }
+              ]
+            }
+        ],
+      });
+    });
+    final dio = Dio()..httpClientAdapter = adapter;
+    addTearDown(dio.close);
+    final recent = <String, (DateTime, PixivArtwork)>{};
+    final repository = PixivRepository(PixivApiClient(dio),
+        content: PixivContentLevel.r18, recentArtworks: recent);
+    final hits = await repository.ranking(PixivRankPeriod.dailyR18, 1);
+    final artwork = await repository.loadArtwork('12');
+    expect(artwork.cover, hits.items.first.thumbnail);
+    expect(artwork.pages.last.original.toString(), _image('12', 1));
+    expect(adapter.requests, hasLength(1));
+    await expectLater(
+        repository.loadArtwork('13'), throwsA(PixivFailure.accessDenied));
+    recent['12'] =
+        (DateTime.now().subtract(const Duration(minutes: 4)), artwork);
+    await expectLater(
+        repository.loadArtwork('12'), throwsA(PixivFailure.accessDenied));
+    expect(adapter.requests, hasLength(3));
+  });
+
+  test('Viewer 校验串保留在缩略图路径中，并严格校验作品与页号', () async {
+    const hash = 'aabbccddeeff00112233445566778899';
+    const path = '/c/360x360_70/img-master/img/2026/12/01/01/02/03/'
+        '12-${hash}_p0_square1200.jpg';
+    final url = Uri.https('i.pximg.net', path);
+    final adapter = _PixivAdapter((request) {
+      if (request.uri.host == 'api.pxve.cc') {
+        return _rawJson({
+          'illusts': [
+            for (final id in [12, 13])
+              {
+                ..._appHit(id),
+                'x_restrict': 1,
+                'restriction_attributes': ['restricted_mode'],
+                'image_urls': {'square_medium': url.toString()},
+              }
+          ]
+        });
+      }
+      expect(request.uri.path, path);
+      return ResponseBody.fromBytes([1, 2], 200,
+          headers: {
+            Headers.contentTypeHeader: ['image/jpeg']
+          });
+    });
+    final dio = Dio()..httpClientAdapter = adapter;
+    addTearDown(dio.close);
+    final api = PixivApiClient(dio);
+    final repository = PixivRepository(api,
+        content: PixivContentLevel.r18, mirror: PixivImageMirror(api));
+    final page = await repository.ranking(PixivRankPeriod.dailyR18, 1);
+    expect(page.items.single.thumbnail, url);
+    expect(await repository.loadImage(url), [1, 2]);
+    expect(PixivImageMirror.matchesPage(url, '12', 1), isFalse);
+    expect(
+        PixivImageMirror.matchesPage(
+            url.replace(path: path.replaceFirst(hash, 'xyz')), '12', 0),
+        isFalse);
+  });
+
+  test('镜像慢响应不会阻塞备用线路，成功后取消慢请求', () async {
+    final slow = Completer<ResponseBody>();
+    final cancelled = Completer<void>();
+    final adapter = _PixivAdapter((request) {
+      if (request.uri.host == 'i.pixiv.nl') {
+        request.cancelToken!.whenCancel.then((_) => cancelled.complete());
+        return slow.future;
+      }
+      expect(request.uri.host, 'i.pixiv.re');
+      return ResponseBody.fromBytes([1, 2], 200,
+          headers: {
+            Headers.contentTypeHeader: ['image/jpeg'],
+          });
+    });
+    final dio = Dio()..httpClientAdapter = adapter;
+    addTearDown(dio.close);
+    final mirror = PixivImageMirror(PixivApiClient(dio));
+    final url = Uri.parse(_image('12', 0)
+        .replaceFirst('/img-master/', '/c/360x360_70/img-master/'));
+    final result = await mirror
+        .load(url, preferredHost: '', mirrorsOnly: true)
+        .timeout(const Duration(seconds: 2));
+    expect(result, [1, 2]);
+    await cancelled.future.timeout(const Duration(seconds: 1));
+    slow.complete(ResponseBody.fromString('', 503));
+    expect(adapter.requests, hasLength(2));
+  });
+
+  test('离开页面时取消两路图片请求，不继续重试', () async {
+    final pending = Completer<ResponseBody>();
+    final started = Completer<void>();
+    final adapter = _PixivAdapter((request) {
+      if (request.uri.host == 'pixiv.nl') started.complete();
+      return pending.future;
+    });
+    final dio = Dio()..httpClientAdapter = adapter;
+    addTearDown(dio.close);
+    final token = CancelToken();
+    final result = PixivImageMirror(PixivApiClient(dio)).load(
+        Uri.parse(_image('14', 0)),
+        preferredHost: '',
+        mirrorsOnly: true,
+        cancelToken: token);
+    await started.future.timeout(const Duration(seconds: 2));
+    token.cancel();
+    await expectLater(
+        result,
+        throwsA(isA<DioException>()
+            .having((e) => e.type, 'type', DioExceptionType.cancel)));
+    pending.complete(ResponseBody.fromString('', 503));
+    expect(adapter.requests, hasLength(2));
+  });
+
+  test('分级只随 Viewer 已保存的选项生效，资料与图片均不回退官网', () async {
+    final adapter = _PixivAdapter((request) {
+      if (!request.uri.path.startsWith('/api/pixiv/')) {
+        return ResponseBody.fromString('', 503);
+      }
+      return _rawJson({
+        'illusts': [
+          _appHit(11),
+          for (final rating in [1, 2])
+            {
+              ..._appHit(11 + rating),
+              'x_restrict': rating,
+              'sanity_level': 6,
+              'restriction_attributes': ['restricted_mode'],
+            },
+          {..._appHit(14), 'x_restrict': 1, 'visible': false},
+          {..._appHit(15), 'x_restrict': 3},
+          {
+            ..._appHit(16),
+            'x_restrict': 1,
+            'restriction_attributes': ['restricted_mode', 'unknown']
+          },
+          {
+            ..._appHit(17),
+            'restriction_attributes': ['restricted_mode']
+          },
+        ],
+      });
+    });
+    final dio = Dio()..httpClientAdapter = adapter;
+    addTearDown(dio.close);
+    final api = PixivApiClient(dio);
+    for (final level in [PixivContentLevel.r18, PixivContentLevel.r18g]) {
+      final repository = PixivRepository(
+        api,
+        content: level,
+        source: PixivApiSource.official,
+        preferredImageHost: PixivImageMirror.officialHost,
+        mirror: PixivImageMirror(api),
+      );
+      final hits = await repository.search('样本', 1);
+      expect(hits.items.map((i) => i.id),
+          ['11', '12', if (level == PixivContentLevel.r18g) '13']);
+      expect(hits.items.last.rating, level);
+      final rank = level == PixivContentLevel.r18g
+          ? PixivRankPeriod.weeklyR18g
+          : PixivRankPeriod.dailyR18;
+      await repository.ranking(rank, 1);
+      expect(adapter.requests.last.uri.queryParameters['mode'],
+          level == PixivContentLevel.r18g ? 'week_r18g' : 'day_r18');
+      if (level == PixivContentLevel.r18) {
+        await expectLater(repository.ranking(PixivRankPeriod.weeklyR18g, 1),
+            throwsA(PixivFailure.unavailable));
+      }
+      await expectLater(repository.loadImage(hits.items.last.thumbnail),
+          throwsA(PixivFailure.image));
+      expect(
+          adapter.requests
+              .where((r) => r.uri.path.startsWith('/api/'))
+              .every((r) => r.uri.host == 'api.pxve.cc'),
+          isTrue);
+      final hosts = adapter.requests.map((r) => r.uri.host);
+      expect(hosts, containsAll(['i.pixiv.re', 'pixiv.nl']));
+      expect(hosts, isNot(contains(PixivImageMirror.officialHost)));
+      expect(hosts, isNot(contains('www.pixiv.net')));
+    }
+  });
+
+  test('未开启分级时不向任何线路请求分级榜单', () async {
+    final adapter = _PixivAdapter((_) => throw StateError('不得发出请求'));
+    final repository = _repository(adapter);
+    for (final rank in [PixivRankPeriod.dailyR18, PixivRankPeriod.weeklyR18g]) {
+      await expectLater(
+          repository.ranking(rank, 1), throwsA(PixivFailure.unavailable));
+    }
+    expect(adapter.requests, isEmpty);
+  });
+
   test('国内、官网与 Viewer 使用各自的接口；自动模式冷却失败网关', () async {
     final adapter = _PixivAdapter((request) {
       if (request.uri.host == 'api.cocomi.eu.org') {
@@ -259,8 +506,10 @@ void main() {
     expect(await mirror.load(canonical, preferredHost: ''), [8]);
     expect(adapter.requests.last.uri.host, 'i.pixiv.nl');
     await mirror.load(canonical, preferredHost: '');
-    expect(adapter.requests.where((r) => r.uri.host == 'api.pxve.cc'),
-        hasLength(2),);
+    expect(
+      adapter.requests.where((r) => r.uri.host == 'api.pxve.cc'),
+      hasLength(2),
+    );
   });
 
   test('识别关键词、作品 ID、官方作品链接和无效链接', () {
@@ -337,7 +586,9 @@ void main() {
     for (final (reply, failure) in cases) {
       final adapter = _PixivAdapter(reply);
       await expectLater(
-          _repository(adapter).loadArtwork('12'), throwsA(failure),);
+        _repository(adapter).loadArtwork('12'),
+        throwsA(failure),
+      );
       expect(adapter.requests, hasLength(1));
     }
   });
@@ -354,7 +605,8 @@ void main() {
     final pending = expectLater(
       repository.loadArtwork('12', cancelToken: token),
       throwsA(
-          isA<DioException>().having(CancelToken.isCancel, 'cancelled', true),),
+        isA<DioException>().having(CancelToken.isCancel, 'cancelled', true),
+      ),
     );
     await started.future;
     token.cancel('离开阅读器');

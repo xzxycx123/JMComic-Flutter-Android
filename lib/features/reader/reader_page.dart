@@ -15,6 +15,7 @@ import '../../core/icons/app_images.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/ui/app_toast.dart';
+import '../../core/ui/error_log.dart';
 import '../../core/ui/glass/app_glass.dart';
 import '../../core/utils/file_names.dart';
 import '../../data/local/endpoint_store.dart';
@@ -55,10 +56,14 @@ class ReaderPage extends ConsumerWidget {
     final data = ref.watch(readerDataProvider(args));
     return ReaderPageFrame(
       child: data.when(
+        skipLoadingOnRefresh: false,
         loading: ReaderPageLoading.new,
         error: (error, stackTrace) => ReaderPageError(
-          message: '$error',
-          onRetry: () => ref.invalidate(readerDataProvider(args)),
+          error: error,
+          onRetry: () {
+            retryFailedBootstrap(ref);
+            ref.invalidate(readerDataProvider(args));
+          },
           onExit: () => _safePop(context),
         ),
         data: (value) => ReaderView(
@@ -118,14 +123,16 @@ void _safePop(BuildContext context) {
 
 class ReaderPageError extends StatelessWidget {
   const ReaderPageError({
-    required this.message,
+    this.message,
+    this.error,
     required this.onRetry,
     required this.onExit,
     this.onOpenExternally,
     super.key,
   });
 
-  final String message;
+  final String? message;
+  final Object? error;
   final VoidCallback? onRetry;
   final VoidCallback onExit;
   final VoidCallback? onOpenExternally;
@@ -147,7 +154,7 @@ class ReaderPageError extends StatelessWidget {
           ),
           Expanded(
             child: Center(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(horizontal: 32),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -162,14 +169,16 @@ class ReaderPageError extends StatelessWidget {
                       style: AppTypography.sectionTitle
                           .copyWith(color: AppColors.readerInk),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      message,
-                      textAlign: TextAlign.center,
-                      style: AppTypography.caption.copyWith(
-                        color: AppColors.readerInk.withValues(alpha: 0.7),
+                    if (message != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        message!,
+                        textAlign: TextAlign.center,
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.readerInk.withValues(alpha: 0.7),
+                        ),
                       ),
-                    ),
+                    ],
                     if (onRetry != null) ...[
                       const SizedBox(height: 18),
                       AppButton(
@@ -178,6 +187,7 @@ class ReaderPageError extends StatelessWidget {
                         child: const Text('重试'),
                       ),
                     ],
+                    if (error != null) ErrorLogButton(error!),
                     if (onOpenExternally != null) ...[
                       const SizedBox(height: 10),
                       AppButton.text(
@@ -953,9 +963,10 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     } catch (error) {
       if (!mounted) return;
       final message = error is PlatformException ? error.message : null;
-      AppToast.show(
+      AppToast.showError(
         context,
-        '保存失败：${message ?? error}',
+        '保存失败',
+        message ?? error,
         duration: const Duration(seconds: 4),
       );
     }
@@ -1049,7 +1060,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
         onAction: openDownloads,
       );
     } catch (error) {
-      if (mounted) AppToast.show(context, '加入下载队列失败：$error');
+      if (mounted) AppToast.showError(context, '加入下载队列失败', error);
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -1127,7 +1138,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Text(
-                'JMComic 常用 4 条分流（线路1-4）；切换后重新拉 /setting 取该线路图床，并按当前页重载',
+                '切换线路后会重新加载当前页，阅读进度不变。',
                 style: AppTypography.micro.copyWith(
                   color: AppColors.readerInk.withValues(alpha: .65),
                 ),
@@ -1259,6 +1270,8 @@ class _ReaderViewState extends ConsumerState<ReaderView>
       return ReaderTapZones(
         // 缩放中只关单击（防止误翻页）；结束页上的按钮需要拿到点击，也关掉三分区。
         enabled: !_locked && !_atEndPage,
+        // 失败页让按钮先处理点击，避免中间分区截走“重试”。
+        respectChildTaps: _loader.isFailed(_page),
         onDoubleTap: _atEndPage ? null : _toggleZoomCurrent,
         onPrevious: _previousPage,
         onNext: _nextPage,

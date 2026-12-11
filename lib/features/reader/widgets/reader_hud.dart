@@ -40,12 +40,12 @@ class ReaderHud extends StatelessWidget {
     required this.title,
     required this.page,
     required this.total,
-    required this.mode,
     required this.visible,
     required this.onExit,
-    required this.onToggleMode,
     required this.onJump,
     super.key,
+    this.mode = ReaderMode.paged,
+    this.onToggleMode,
     this.onSliderChanged,
     this.onSliderCancel,
     this.lineLabel = '',
@@ -56,6 +56,8 @@ class ReaderHud extends StatelessWidget {
     this.onGlassPickerOpenChanged,
     this.onMore,
     this.glassMoreBuilder,
+    this.onSavePage,
+    this.savingPage = false,
   });
 
   final String title;
@@ -64,7 +66,7 @@ class ReaderHud extends StatelessWidget {
   final ReaderMode mode;
   final bool visible;
   final VoidCallback onExit;
-  final VoidCallback onToggleMode;
+  final VoidCallback? onToggleMode;
   final ValueChanged<int> onJump;
   final ValueChanged<double>? onSliderChanged;
   final VoidCallback? onSliderCancel;
@@ -83,6 +85,8 @@ class ReaderHud extends StatelessWidget {
   ///
   /// 非空时优先于 [onMore]；Metal 皮肤继续走 [onMore] 的 AppSheet。
   final ReaderHudGlassMoreBuilder? glassMoreBuilder;
+  final VoidCallback? onSavePage;
+  final bool savingPage;
 
   static const Color _ink = AppColors.readerInk;
 
@@ -207,16 +211,37 @@ class ReaderHud extends StatelessWidget {
                           // 和右侧「切换阅读模式」拉开距离，别挤在一起。
                           const SizedBox(width: 10),
                         ],
-                        AppIconButton(
-                          tooltip: mode.toggled.label,
-                          onPressed: onToggleMode,
-                          glassSize: 34,
-                          icon: SvgIcon(
-                            mode.icon,
-                            size: glass ? 16 : 20,
-                            color: _ink,
+                        if (onToggleMode != null)
+                          AppIconButton(
+                            tooltip: mode.toggled.label,
+                            onPressed: onToggleMode,
+                            glassSize: 34,
+                            icon: SvgIcon(
+                              mode.icon,
+                              size: glass ? 16 : 20,
+                              color: _ink,
+                            ),
                           ),
-                        ),
+                        if (onSavePage != null || savingPage) ...[
+                          if (glass && onToggleMode != null)
+                            const SizedBox(width: 8),
+                          AppIconButton(
+                            tooltip: '保存当页原图',
+                            onPressed: savingPage ? null : onSavePage,
+                            glassSize: 34,
+                            icon: savingPage
+                                ? const AppProgressIndicator.circular(
+                                    size: 16,
+                                    strokeWidth: 2,
+                                    color: _ink,
+                                  )
+                                : SvgIcon(
+                                    AppIcons.download,
+                                    size: glass ? 16 : 20,
+                                    color: _ink,
+                                  ),
+                          ),
+                        ],
                       ],
                     ],
                   ),

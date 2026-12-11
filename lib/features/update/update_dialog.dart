@@ -124,9 +124,10 @@ Future<void> installRelease({
   if (path == null) {
     final error = outcome.error;
     if (error != null) {
-      AppToast.show(
+      AppToast.showError(
         context,
-        '下载失败：$error',
+        '下载失败',
+        error,
         duration: const Duration(seconds: 5),
       );
     }

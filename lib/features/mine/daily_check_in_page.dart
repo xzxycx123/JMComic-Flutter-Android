@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/di/providers.dart';
 import '../../core/icons/app_icons.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/ui/app_toast.dart';
+import '../../core/ui/error_log.dart';
 import '../../core/ui/glass/app_glass.dart';
 import '../../data/models/jm_daily.dart';
 import 'check_in_calendar.dart';
@@ -134,10 +136,11 @@ class _Body extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
         children: <Widget>[
           Text(
-            state.error == null ? '还没有拿到签到记录' : '读取签到记录失败：${state.error}',
+            state.error == null ? '还没有拿到签到记录' : '读取签到记录失败',
             textAlign: TextAlign.center,
             style: AppTypography.body.copyWith(color: scheme.onSurfaceVariant),
           ),
+          if (state.error != null) Center(child: ErrorLogButton(state.error!)),
           if (state.host.isNotEmpty) ...<Widget>[
             const SizedBox(height: 8),
             Text(
@@ -159,7 +162,10 @@ class _Body extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
               AppButton.secondary(
-                onPressed: () => ref.read(checkInProvider.notifier).refresh(),
+                onPressed: () {
+                  retryFailedBootstrap(ref);
+                  ref.read(checkInProvider.notifier).refresh();
+                },
                 cornerRadius: AppColors.radiusPill,
                 label: '重试',
               ),
@@ -211,10 +217,7 @@ class _Body extends ConsumerWidget {
         ),
         if (state.error != null) ...<Widget>[
           const SizedBox(height: 8),
-          Text(
-            '刷新失败：${state.error}',
-            style: AppTypography.micro.copyWith(color: scheme.error),
-          ),
+          Center(child: ErrorLogButton(state.error!)),
         ],
       ],
     );
@@ -223,6 +226,11 @@ class _Body extends ConsumerWidget {
   Future<void> _checkIn(BuildContext context, WidgetRef ref) async {
     final outcome = await ref.read(checkInProvider.notifier).checkIn();
     if (!context.mounted) return;
+    final error = ref.read(checkInProvider).error;
+    if (!outcome.success && error != null) {
+      AppToast.show(context, '签到失败');
+      return;
+    }
     AppToast.show(
       context,
       outcome.message,

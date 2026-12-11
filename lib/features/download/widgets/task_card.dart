@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/icons/app_icons.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/ui/error_log.dart';
 import '../../../core/ui/glass/app_glass.dart';
 import '../../../data/models/download_record.dart';
 import '../../home/widgets/cover_image.dart';
@@ -79,15 +80,7 @@ class TaskCard extends StatelessWidget {
                   style: AppTypography.micro
                       .copyWith(color: scheme.onSurfaceVariant),
                 ),
-                if (record.error != null) ...<Widget>[
-                  const SizedBox(height: 4),
-                  Text(
-                    record.error!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.micro.copyWith(color: scheme.error),
-                  ),
-                ],
+                if (record.error != null) ErrorLogButton(record.error!),
               ],
             ),
           ),

@@ -115,6 +115,15 @@ final FutureProvider<JmApi> jmBootstrapProvider =
   return api;
 });
 
+/// 引导失败时下游仓储也会缓存异常，手动重试需要从失败的依赖开始。
+void retryFailedBootstrap(WidgetRef ref) {
+  if (!ref.exists(jmBootstrapProvider)) return;
+  final bootstrap = ref.read(jmBootstrapProvider);
+  if (bootstrap.hasError && !bootstrap.isLoading) {
+    ref.invalidate(jmBootstrapProvider);
+  }
+}
+
 /// 线路 / 版本 / cookie 状态快照。
 final FutureProvider<UserSession> sessionProvider =
     FutureProvider<UserSession>((ref) async {
@@ -209,7 +218,12 @@ final Provider<PixivRepository> pixivRepositoryProvider =
     Provider<PixivRepository>((ref) {
   final config = ref.watch(
     settingsProvider.select(
-      (s) => (s.pixivApiSource, s.pixivMetadataBase, s.pixivMirrorHost),
+      (s) => (
+        s.pixivApiSource,
+        s.pixivMetadataBase,
+        s.pixivMirrorHost,
+        s.pixivContent
+      ),
     ),
   );
   return PixivRepository(
@@ -217,8 +231,10 @@ final Provider<PixivRepository> pixivRepositoryProvider =
     source: config.$1,
     customBase: PixivHibiClient.parseBase(config.$2),
     preferredImageHost: config.$3,
+    content: config.$4,
     mirror: ref.watch(pixivImageMirrorProvider),
     metadataCooldown: ref.watch(_pixivMetadataCooldown),
+    recentArtworks: {},
     cache: ref.watch(pixivImageCacheProvider),
     preferOfficial: const String.fromEnvironment('JM_PROXY').trim().isNotEmpty,
   );
