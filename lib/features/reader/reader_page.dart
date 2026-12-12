@@ -701,7 +701,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
 
   Widget _moreMenu(BuildContext sheetContext) {
     const ink = AppColors.readerInk;
-    TextStyle titleStyle() => AppTypography.body.copyWith(color: ink);
+    TextStyle titleStyle() => AppTypography.caption.copyWith(color: ink);
     TextStyle subStyle() =>
         AppTypography.micro.copyWith(color: ink.withValues(alpha: .7));
     return Column(
@@ -791,7 +791,7 @@ class _ReaderViewState extends ConsumerState<ReaderView>
     const ink = AppColors.readerInk;
     final tokens = AppGlassTheme.of(context, reader: true);
     final accessibility = GlassAccessibilityData.of(context);
-    final titleStyle = AppTypography.body.copyWith(color: ink);
+    final titleStyle = AppTypography.caption.copyWith(color: ink);
     final subStyle =
         AppTypography.micro.copyWith(color: ink.withValues(alpha: .66));
     Widget iconOf(String asset) => SvgIcon(asset, size: 18, color: ink);

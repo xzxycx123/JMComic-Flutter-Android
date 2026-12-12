@@ -7,12 +7,11 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/icons/app_icons.dart';
 import '../../core/network/api_exception.dart';
-import '../../core/theme/app_typography.dart';
-import '../../core/ui/error_log.dart';
+import '../../core/icons/app_images.dart';
+
 import '../../core/ui/glass/app_glass.dart';
 import '../../data/local/settings_store.dart';
-import '../../data/models/account_session.dart';
-import '../../data/repositories/favorites_repository.dart';
+
 import '../collect/collect_providers.dart';
 import '../collect/favorites_sync.dart';
 
@@ -29,7 +28,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final TextEditingController _password = TextEditingController();
   final FocusNode _passwordFocus = FocusNode();
   bool _busy = false;
-  bool _syncing = false;
+
   bool _showPassword = false;
   bool? _remember;
 
@@ -85,16 +84,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       return;
     }
 
-    // 登录成功：默认把本地收藏推上云端，同时把云端收藏拉回本地。
-    setState(() => _syncing = true);
-    final report = await ref.read(favoritesSyncProvider.notifier).syncNow();
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _syncing = false;
-    });
-    await _showSuccessDialog(session, report);
-    if (!mounted) return;
+    unawaited(ref.read(favoritesSyncProvider.notifier).syncNow());
     if (context.canPop()) {
       context.pop();
     } else {
@@ -103,14 +93,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   }
 
   Future<void> _showFailureDialog(Object? error) async {
-    final message = error is JmContentException
-        ? error.message
-        : '暂时无法登录，请稍后再试';
-    final hint = message.contains('密码') || message.contains('用户名')
-        ? '检查一下用户名大小写，密码不要带全角字符。'
-        : message.contains('频繁')
-            ? '连续失败会触发限流，等 1-2 分钟再试。'
-            : '可以在「我的 - 网络」里换一条线路后重试。';
+    final message =
+        error is JmContentException ? error.message : '暂时无法登录，请稍后再试';
     final retry = await AppDialog.show<bool>(
       context: context,
       title: '登录失败',
@@ -119,89 +103,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         color: Theme.of(dialogContext).colorScheme.error,
         size: 28,
       ),
-      contentBuilder: (dialogContext) {
-        final scheme = Theme.of(dialogContext).colorScheme;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              message,
-              style: AppTypography.body.copyWith(color: scheme.onSurface),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              hint,
-              style:
-                  AppTypography.micro.copyWith(color: scheme.onSurfaceVariant),
-            ),
-            if (error != null && error is! JmContentException)
-              ErrorLogButton(error),
-          ],
-        );
-      },
+      message: message,
       actions: const <AppDialogAction<bool>>[
         AppDialogAction(label: '知道了'),
         AppDialogAction(label: '重试', result: true, primary: true),
       ],
     );
     if (retry == true && mounted) unawaited(_submit());
-  }
-
-  Future<void> _showSuccessDialog(
-    AccountSession session,
-    FavoriteSyncReport? report,
-  ) {
-    final syncError = ref.read(favoritesSyncProvider).lastError;
-    return AppDialog.show<void>(
-      context: context,
-      title: '已登录：${session.username}',
-      iconBuilder: (dialogContext) => SvgIcon(
-        AppIcons.check,
-        color: Theme.of(dialogContext).colorScheme.primary,
-        size: 28,
-      ),
-      contentBuilder: (dialogContext) {
-        final scheme = Theme.of(dialogContext).colorScheme;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            if (report == null) ...[
-              Text(
-                '登录成功，但收藏同步没有完成。\n'
-                '可以稍后到「我的收藏」右上角手动同步。',
-                style: AppTypography.body.copyWith(color: scheme.onSurface),
-              ),
-              if (syncError != null) ErrorLogButton(syncError),
-            ] else ...<Widget>[
-              Text(
-                '云端 ${report.serverCount} 本 · 拉回 ${report.addedToLocal} 本 · 上传 ${report.pushed} 本',
-                style: AppTypography.body.copyWith(color: scheme.onSurface),
-              ),
-              if (report.conflicts > 0 || report.failures > 0) ...<Widget>[
-                const SizedBox(height: 6),
-                Text(
-                  '${report.conflicts > 0 ? '${report.conflicts} 条冲突已自愈 · ' : ''}'
-                  '${report.failures > 0 ? '${report.failures} 条待下次重试' : ''}',
-                  style: AppTypography.micro
-                      .copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
-            ],
-            const SizedBox(height: 10),
-            Text(
-              '会话保存在本机 cookie 里；开启「记住密码」时密码在系统密钥库，用于 cookie 失效后自动重登。',
-              style:
-                  AppTypography.micro.copyWith(color: scheme.onSurfaceVariant),
-            ),
-          ],
-        );
-      },
-      actions: const <AppDialogAction<void>>[
-        AppDialogAction(label: '完成', primary: true),
-      ],
-    );
   }
 
   Future<void> _setRememberPassword(bool value) async {
@@ -213,12 +121,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   Widget _rememberTile() {
     final value = _rememberPassword;
-    const label = '记住密码（cookie 失效时自动重登）';
+    const label = '记住密码';
     final onChanged = _busy ? null : _setRememberPassword;
     return AppSettingsTile(
       title: label,
-      value: '账号密码存进系统密钥库（Android Keystore），退出 App 也不会掉登录。',
-      valueMaxLines: null,
       onTap: onChanged == null ? null : () => onChanged(!value),
       trailing: AppSwitch.adaptive(
         value: value,
@@ -244,82 +150,77 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         ),
         title: const Text('登录'),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 40),
-        children: <Widget>[
-          Text(
-            '登录后会自动把本地收藏同步到云端，并把云端收藏拉回来；勾选「记住密码」后，cookie 失效时会用密钥库里的密码自动重登。',
-            style:
-                AppTypography.caption.copyWith(color: scheme.onSurfaceVariant),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 40),
+            children: <Widget>[
+              const Center(child: BrandMark.jm(size: 64, radius: 16)),
+              const SizedBox(height: 28),
+              AppTextField(
+                controller: _username,
+                autofocus: true,
+                enabled: !_busy,
+                textInputAction: TextInputAction.next,
+                inputFormatters: _asciiOnly,
+                autofillHints: const <String>[AutofillHints.username],
+                decoration: const InputDecoration(labelText: '用户名'),
+                onSubmitted: (_) => _passwordFocus.requestFocus(),
+                onTapOutside: (_) => FocusScope.of(context).unfocus(),
+              ),
+              const SizedBox(height: 14),
+              AppTextField(
+                controller: _password,
+                focusNode: _passwordFocus,
+                enabled: !_busy,
+                obscureText: !_showPassword,
+                textInputAction: TextInputAction.done,
+                inputFormatters: _asciiOnly,
+                autofillHints: const <String>[AutofillHints.password],
+                decoration: InputDecoration(
+                  labelText: '密码',
+                  suffixIcon: AppIconButton(
+                    glassTransparent: true,
+                    tooltip: _showPassword ? '隐藏密码' : '显示密码',
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() => _showPassword = !_showPassword),
+                    icon: SvgIcon(
+                      _showPassword ? AppIcons.eyeOff : AppIcons.eye,
+                      size: 19,
+                    ),
+                  ),
+                ),
+                onSubmitted: (_) => _submit(),
+              ),
+              const SizedBox(height: 8),
+              _rememberTile(),
+              const SizedBox(height: 14),
+              AppButton(
+                onPressed: _busy ? null : _submit,
+                loading: context.isLiquidGlass && _busy,
+                label: _busy ? '登录中…' : '登录',
+                child: _busy && !context.isLiquidGlass
+                    ? const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          SizedBox(
+                            width: 18,
+                            height: 18,
+                            child:
+                                AppProgressIndicator.circular(strokeWidth: 2.2),
+                          ),
+                          SizedBox(width: 10),
+                          Text('登录中…'),
+                        ],
+                      )
+                    : null,
+              ),
+            ],
           ),
-          const SizedBox(height: 20),
-          AppTextField(
-            controller: _username,
-            autofocus: true,
-            enabled: !_busy,
-            textInputAction: TextInputAction.next,
-            inputFormatters: _asciiOnly,
-            autofillHints: const <String>[AutofillHints.username],
-            decoration: const InputDecoration(labelText: '用户名'),
-            onSubmitted: (_) => _passwordFocus.requestFocus(),
-            onTapOutside: (_) => FocusScope.of(context).unfocus(),
-          ),
-          const SizedBox(height: 14),
-          AppTextField(
-            controller: _password,
-            focusNode: _passwordFocus,
-            enabled: !_busy,
-            obscureText: !context.isLiquidGlass || !_showPassword,
-            textInputAction: TextInputAction.done,
-            inputFormatters: _asciiOnly,
-            autofillHints: const <String>[AutofillHints.password],
-            decoration: InputDecoration(
-              labelText: '密码',
-              suffixIcon: context.isLiquidGlass
-                  ? AppIconButton(
-                      glassTransparent: true,
-                      tooltip: _showPassword ? '隐藏密码' : '显示密码',
-                      onPressed: _busy
-                          ? null
-                          : () =>
-                              setState(() => _showPassword = !_showPassword),
-                      icon: SvgIcon(
-                        _showPassword ? AppIcons.eyeOff : AppIcons.eye,
-                        size: 19,
-                      ),
-                    )
-                  : null,
-            ),
-            onSubmitted: (_) => _submit(),
-          ),
-          const SizedBox(height: 8),
-          _rememberTile(),
-          const SizedBox(height: 14),
-          AppButton(
-            onPressed: _busy ? null : _submit,
-            loading: context.isLiquidGlass && _busy,
-            label: _busy ? (_syncing ? '正在同步收藏…' : '登录中…') : '登录',
-            child: _busy && !context.isLiquidGlass
-                ? Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: <Widget>[
-                      const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: AppProgressIndicator.circular(strokeWidth: 2.2),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(_syncing ? '正在同步收藏…' : '登录中…'),
-                    ],
-                  )
-                : null,
-          ),
-          const SizedBox(height: 14),
-          Text(
-            '账号与收藏接口由站点提供；密码只在开启「记住密码」时存进系统密钥库，可随时在设置里清除。',
-            style: AppTypography.micro.copyWith(color: scheme.onSurfaceVariant),
-          ),
-        ],
+        ),
       ),
     );
   }

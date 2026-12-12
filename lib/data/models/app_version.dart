@@ -46,7 +46,14 @@ class AppVersion implements Comparable<AppVersion> {
   bool get isKnown => segments.isNotEmpty;
 
   /// 用于展示：`v0.4.3`。
-  String get display => isKnown ? 'v${segments.join('.')}' : '未知版本';
+  String get display {
+    if (!isKnown) return '未知版本';
+    final parts = segments.toList();
+    while (parts.length < 3) {
+      parts.add(0);
+    }
+    return 'v${parts.join('.')}';
+  }
 
   /// 同 [display]，但没有 `v` 前缀，便于写进文件名 / 注释。
   String get plain => segments.join('.');

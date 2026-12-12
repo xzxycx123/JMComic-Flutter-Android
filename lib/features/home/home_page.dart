@@ -100,13 +100,13 @@ class _HomePageState extends ConsumerState<HomePage> {
                 title: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    const BrandMark(size: 26),
+                    const BrandMark.jm(),
                     const SizedBox(width: 8),
                     Flexible(
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          AppConfig.appName,
+                          'JMComic',
                           style: AppTypography.wordmark
                               .copyWith(color: scheme.onSurface),
                         ),

@@ -5,12 +5,17 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive_ce/hive.dart';
 import 'package:jm_comic/core/network/dio_factory.dart';
+import 'package:jm_comic/data/local/hive_init.dart';
+import 'package:jm_comic/data/local/pixiv_list_cache.dart';
 import 'package:jm_comic/data/models/pixiv_artwork.dart';
 import 'package:jm_comic/data/repositories/pixiv_repository.dart';
 import 'package:jm_comic/data/sources/pixiv_api_client.dart';
 import 'package:jm_comic/data/sources/pixiv_image_mirror.dart';
 import 'package:jm_comic/features/pixiv/pixiv_input.dart';
+
+import '../helpers/test_env.dart';
 
 String _image(String id, int page) =>
     'https://i.pximg.net/img-master/img/2026/01/01/00/00/00/${id}_p${page}_master1200.jpg';
@@ -105,6 +110,88 @@ PixivRepository _repository(_PixivAdapter adapter) {
 }
 
 void main() {
+  test('榜单首屏按来源隔离、手动刷新联网，搜索仅在当前会话复用', () async {
+    await initTestStores();
+    final box = Hive.box<dynamic>(HiveBoxes.feedCache);
+    final adapter = _PixivAdapter((request) => _rawJson({
+          'illusts': [
+            _appHit(43),
+            {..._appHit(44), 'x_restrict': 1},
+          ],
+          'next_url': 'next',
+        }));
+    final dio = Dio()..httpClientAdapter = adapter;
+    addTearDown(dio.close);
+    PixivRepository create(String scope) => PixivRepository(PixivApiClient(dio),
+        source: PixivApiSource.pictures, listCache: PixivListCache(box, scope));
+    const daily = PixivRankPeriod.daily;
+    final initial = create('A');
+    await initial.ranking(daily, 1);
+    await initial.search('海', 1);
+    await initial.search('海', 1);
+    expect(adapter.requests, hasLength(2));
+    final reopened = create('A');
+    final cached = await reopened.ranking(daily, 1);
+    expect(cached.items.single.id, '43');
+    expect(cached.nextPage, 2);
+    expect(adapter.requests, hasLength(2));
+    await reopened.ranking(daily, 1);
+    await reopened.search('海', 1);
+    await create('B').ranking(daily, 1);
+    expect(adapter.requests, hasLength(5));
+    await reopened.listCache!.clear();
+    await create('B').ranking(daily, 1);
+    expect(adapter.requests, hasLength(6));
+  });
+
+  test('资料首条线路挂起时并发取备用结果，取消慢请求，不等连接超时', () async {
+    final stalled = Completer<ResponseBody>();
+    final adapter = _PixivAdapter((request) {
+      if (request.uri.host == 'api.cocomi.eu.org') return stalled.future;
+      return _rawJson({
+        'illusts': [_appHit(42)]
+      });
+    });
+    final dio = Dio()..httpClientAdapter = adapter;
+    addTearDown(dio.close);
+    final repo =
+        PixivRepository(PixivApiClient(dio), source: PixivApiSource.auto);
+    final page = await repo
+        .ranking(PixivRankPeriod.daily, 1)
+        .timeout(const Duration(seconds: 2));
+    expect(page.items.single.id, '42');
+    expect(adapter.requests.map((r) => r.uri.host),
+        ['api.cocomi.eu.org', 'api.pxve.cc']);
+    await adapter.cancellations.first!.timeout(const Duration(seconds: 1));
+    stalled.complete(ResponseBody.fromString('', 503));
+  });
+
+  test('按分级搜索时服务端标签只作提示，逐条校验，拒绝越级请求', () async {
+    final adapter = _PixivAdapter((request) => _rawJson({
+          'illusts': [
+            for (var i = 0; i <= 2; i++) {..._appHit(10 + i), 'x_restrict': i},
+            {..._appHit(15), 'x_restrict': 1, 'visible': false},
+          ],
+          'next_url': 'next',
+        }));
+    final dio = Dio()..httpClientAdapter = adapter;
+    addTearDown(dio.close);
+    final api = PixivApiClient(dio);
+    final repo = PixivRepository(api, content: PixivContentLevel.r18g);
+    for (final level in PixivContentLevel.values) {
+      final page = await repo.search('風景', 2, rating: level);
+      expect(page.items.single.id, '${10 + level.index}');
+      expect(page.nextPage, 3);
+      expect(adapter.requests.last.uri.queryParameters['word'],
+          ['風景 -R-18 -R-18G', '風景 R-18', '風景 R-18G'][level.index]);
+    }
+    await expectLater(
+        PixivRepository(api, content: PixivContentLevel.r18)
+            .search('風景', 1, rating: PixivContentLevel.r18g),
+        throwsA(PixivFailure.unavailable));
+    expect(adapter.requests, hasLength(3));
+  });
+
   test('缩略图限流，排队取消不触发网络，超时只补一次且不下载原图', () async {
     final release = Completer<void>();
     final adapter = _PixivAdapter((request) async {
@@ -121,20 +208,20 @@ void main() {
         mirrorsOnly: true,
         cancelToken: token);
     final active = [
-      for (var id = 1; id <= 4; id++)
+      for (var id = 1; id <= 8; id++)
         expectLater(load(id), throwsA(PixivFailure.image))
     ];
     final token = CancelToken();
-    final queued = load(5, token);
+    final queued = load(9, token);
     token.cancel();
     await expectLater(queued, throwsA(isA<DioException>()));
     release.complete();
     await Future.wait(active);
-    expect(adapter.requests, hasLength(16));
+    expect(adapter.requests, hasLength(32));
     expect(
         adapter.requests.every((r) =>
             r.uri.path.contains('/c/360x360_70/') &&
-            !r.uri.path.contains('/5_p')),
+            !r.uri.path.contains('/9_p')),
         isTrue);
   });
 
@@ -187,7 +274,7 @@ void main() {
         '12-${hash}_p0_square1200.jpg';
     final url = Uri.https('i.pximg.net', path);
     final adapter = _PixivAdapter((request) {
-      if (request.uri.host == 'api.pxve.cc') {
+      if (request.uri.path.startsWith('/api/pixiv/')) {
         return _rawJson({
           'illusts': [
             for (final id in [12, 13])
@@ -200,7 +287,7 @@ void main() {
           ]
         });
       }
-      expect(request.uri.path, path);
+      expect(request.uri.path, '/proxy/https://i.pximg.net$path');
       return ResponseBody.fromBytes([1, 2], 200,
           headers: {
             Headers.contentTypeHeader: ['image/jpeg']
@@ -225,11 +312,11 @@ void main() {
     final slow = Completer<ResponseBody>();
     final cancelled = Completer<void>();
     final adapter = _PixivAdapter((request) {
-      if (request.uri.host == 'i.pixiv.nl') {
+      if (request.uri.host == 'api.pxve.cc') {
         request.cancelToken!.whenCancel.then((_) => cancelled.complete());
         return slow.future;
       }
-      expect(request.uri.host, 'i.pixiv.re');
+      expect(request.uri.host, 'i.pixiv.nl');
       return ResponseBody.fromBytes([1, 2], 200,
           headers: {
             Headers.contentTypeHeader: ['image/jpeg'],

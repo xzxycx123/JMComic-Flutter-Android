@@ -2,10 +2,12 @@
 abstract final class AppConfig {
   /// 应用展示名 / 关于页版本前缀，实际版本号来自 pubspec（运行时优先读
   /// `PackageManager.versionName`，见 `UpdateRepository.resolveInstalledVersion`）。
-  static const String appName = 'Comic Viewer';
+  static const String appName = 'ComicViewer';
   static const String author = 'xzxycx';
   static const String authorUrl = 'https://space.bilibili.com/1439379986';
-  static const String appVersion = '0.5.2';
+  static const String jmUrl = 'https://18comic.vip/';
+  static const String pixivUrl = 'https://www.pixiv.net/';
+  static const String appVersion = '1.0.0';
 
   /// 自动更新：发布页与取数地址（只用这一个仓库，见 docs/AUTO_UPDATE.md）。
   static const String releaseOwner = 'xzxycx123';

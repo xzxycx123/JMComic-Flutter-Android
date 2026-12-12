@@ -15,9 +15,26 @@ class AppSettingsGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!context.isLiquidGlass) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
+      final scheme = Theme.of(context).colorScheme;
+      return Material(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(AppColors.radiusCard),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 1,
+                  indent: 54,
+                  endIndent: 16,
+                  color: scheme.outlineVariant,
+                ),
+              children[i],
+            ],
+          ],
+        ),
       );
     }
     return GlassGroupedSection(
@@ -65,11 +82,11 @@ class AppSettingsTile extends StatelessWidget {
               child: SvgIcon(asset, size: 20, color: scheme.onSurfaceVariant),
             ),
           );
-    final label = Text(
+    final titleText = Text(
       title,
       style: AppTypography.body.copyWith(color: scheme.onSurface),
     );
-    final subtitle = value == null || value!.isEmpty
+    final valueText = value == null || value!.isEmpty
         ? null
         : Text(
             value!,
@@ -78,6 +95,29 @@ class AppSettingsTile extends StatelessWidget {
             maxLines: valueMaxLines,
             overflow: TextOverflow.ellipsis,
           );
+    final grouped =
+        context.findAncestorWidgetOfExactType<AppSettingsGroup>() != null;
+    final inline = grouped &&
+        valueText != null &&
+        MediaQuery.sizeOf(context).width >=
+            MediaQuery.textScalerOf(context).scale(350) &&
+        title.length <= 8 &&
+        value!.length <= 15;
+    final label = inline
+        ? Row(
+            children: [
+              titleText,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: valueText,
+                ),
+              ),
+            ],
+          )
+        : titleText;
+    final subtitle = inline ? null : valueText;
     final accessory = busy
         ? const SizedBox.square(
             dimension: 16,
@@ -105,8 +145,11 @@ class AppSettingsTile extends StatelessWidget {
         trailing: accessory ??
             (activate == null
                 ? null
-                : SvgIcon(AppIcons.forward,
-                    size: 16, color: scheme.onSurfaceVariant)),
+                : SvgIcon(
+                    AppIcons.forward,
+                    size: 16,
+                    color: scheme.onSurfaceVariant,
+                  )),
         onTap: activate,
       );
       return InheritedGlassSurfaceStyle.maybeOf(context) ==
@@ -114,38 +157,50 @@ class AppSettingsTile extends StatelessWidget {
           ? tile
           : AppSettingsGroup(children: [tile]);
     }
-    final radius = BorderRadius.circular(AppColors.radiusCard);
+    final control = accessory ??
+        (grouped && activate != null
+            ? SvgIcon(
+                AppIcons.forward,
+                size: 16,
+                color: scheme.onSurfaceVariant,
+              )
+            : null);
+    final row = InkWell(
+      onTap: activate,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 50),
+        child: Padding(
+          padding: _insets,
+          child: Row(
+            children: [
+              if (leading != null) ...[leading, const SizedBox(width: 12)],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    label,
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      subtitle,
+                    ],
+                  ],
+                ),
+              ),
+              if (control != null) ...[const SizedBox(width: 8), control],
+            ],
+          ),
+        ),
+      ),
+    );
+    if (grouped) return row;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: scheme.surfaceContainer,
-        borderRadius: radius,
-        child: InkWell(
-          onTap: activate,
-          borderRadius: radius,
-          child: Padding(
-            padding: _insets,
-            child: Row(
-              children: [
-                if (leading != null) ...[leading, const SizedBox(width: 12)],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      label,
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 2),
-                        subtitle,
-                      ],
-                    ],
-                  ),
-                ),
-                if (accessory != null) ...[const SizedBox(width: 8), accessory],
-              ],
-            ),
-          ),
-        ),
+        borderRadius: BorderRadius.circular(AppColors.radiusCard),
+        clipBehavior: Clip.antiAlias,
+        child: row,
       ),
     );
   }

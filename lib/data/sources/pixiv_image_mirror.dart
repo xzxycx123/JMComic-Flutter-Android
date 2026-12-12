@@ -57,12 +57,12 @@ class PixivImageMirror {
     CancelToken? parent,
   ) async {
     if (parent?.cancelError case final error?) throw error;
-    if (_activeThumbnails >= 4) {
+    if (_activeThumbnails >= 8) {
       final turn = Completer<void>();
       _thumbnailQueue.addLast(turn);
-      parent?.whenCancel.then((error) {
+      unawaited(parent?.whenCancel.then((error) {
         if (_thumbnailQueue.remove(turn)) turn.completeError(error);
-      });
+      }));
       await turn.future;
     } else {
       _activeThumbnails++;
@@ -84,8 +84,7 @@ class PixivImageMirror {
     return match != null && match[1] == id && match[2] == '$index';
   }
 
-  static bool isThumbnail(Uri uri) =>
-      uri.path.startsWith('/c/360x360') || uri.path.startsWith('/c/540x540');
+  static bool isThumbnail(Uri uri) => uri.path.startsWith('/c/');
 
   static Uri? urlFor(Uri canonical, PixivMirrorRoute route) {
     if (!PixivApiClient.isArtworkImage(canonical) ||
@@ -98,7 +97,11 @@ class PixivImageMirror {
     final id = match.group(1);
     final path = switch (route.style) {
       PixivMirrorStyle.path => canonical.path,
-      PixivMirrorStyle.viewerProxy => '/pximg${canonical.path}',
+      // /pximg redirects to another host. For resized grid images reuse the
+      // Viewer API connection and proxy only a fixed Pixiv CDN path.
+      PixivMirrorStyle.viewerProxy => isThumbnail(canonical)
+          ? '/proxy/https://$officialHost${canonical.path}'
+          : '/pximg${canonical.path}',
       PixivMirrorStyle.byId =>
         index == 0 ? '/$id.jpg' : '/$id-${index + 1}.jpg',
     };
@@ -111,56 +114,43 @@ class PixivImageMirror {
     bool mirrorsOnly = false,
     CancelToken? cancelToken,
   }) async {
-    final preferred = routes.where((route) => route.host == preferredHost);
-    final order = mirrorsOnly
-        ? [
-            // ID endpoints serve multi-megabyte originals, even for grid tiles.
-            for (final host in [
-              if (isThumbnail(canonical)) 'i.pixiv.nl',
-              'i.pixiv.re',
-              if (!isThumbnail(canonical)) 'pixiv.nl',
-              viewerHost,
-              if (!isThumbnail(canonical)) ...['i.pixiv.nl', 'pixiv.cat'],
-            ])
-              routes.firstWhere((route) => route.host == host),
-          ]
-        : [
-            ...preferred,
-            if (preferredHost != officialHost)
-              ...routes.where((route) => route.host != preferredHost),
-          ];
+    final thumbnail = isThumbnail(canonical);
+    // Short links serve full originals, even for a grid tile.
+    final hosts = <String>{
+      if (!mirrorsOnly) preferredHost,
+      if (mirrorsOnly || preferredHost != officialHost)
+        if (thumbnail) ...[
+          viewerHost,
+          'i.pixiv.nl',
+          'i.pixiv.re',
+          if (!mirrorsOnly) officialHost,
+        ] else if (mirrorsOnly) ...[
+          'i.pixiv.re',
+          'pixiv.nl',
+          viewerHost,
+          'i.pixiv.nl',
+          'pixiv.cat',
+        ] else
+          ...routes.map((route) => route.host),
+    };
+    final order = [
+      for (final host in hosts)
+        for (final route in routes)
+          if (route.host == host &&
+              (!thumbnail || route.style != PixivMirrorStyle.byId))
+            route,
+    ];
     final now = DateTime.now();
     final ready = order
         .where((route) => !(_cooldown[route.host]?.isAfter(now) ?? false))
         .toList();
-    if (mirrorsOnly) {
-      final candidates = [
-        ...ready,
-        if (ready.length < 2) ...order.where((r) => !ready.contains(r)),
-      ];
-      return isThumbnail(canonical)
-          ? _thumbnail(canonical, candidates, cancelToken)
-          : _loadFromMirrors(canonical, candidates, cancelToken);
-    }
-    for (final route in ready.isEmpty ? order.take(1) : ready) {
-      if (cancelToken?.cancelError case final error?) throw error;
-      try {
-        return await _fetch(
-          canonical,
-          route,
-          cancelToken,
-          const Duration(seconds: 7),
-        );
-      } on DioException catch (error) {
-        if (CancelToken.isCancel(error)) rethrow;
-      } on TimeoutException {
-        // Try the next host.
-      } on FormatException {
-        // A 200 HTML response is not a successful image download.
-      }
-      _cooldown[route.host] = DateTime.now().add(const Duration(seconds: 30));
-    }
-    throw PixivFailure.image;
+    final candidates = [
+      ...ready,
+      if (ready.length < 2) ...order.where((r) => !ready.contains(r)),
+    ];
+    return thumbnail
+        ? _thumbnail(canonical, candidates, cancelToken)
+        : _loadFromMirrors(canonical, candidates, cancelToken);
   }
 
   // Give the resized image a head start. If it stalls, try a second host

@@ -279,7 +279,7 @@ class HomeFeedNotifier extends AsyncNotifier<HomeFeed> {
     }
   }
 
-  /// 预热：首屏出来后按 700ms 间隔偷偷拉几个分类的第一页（每个 1 次请求）。
+  /// 首屏优先预取评论，再按间隔拉取分类第一页。
   Future<void> _prewarm(FeedKey origin, HomeFeed feed) async {
     if (_prewarmed || _warming || feed.categories.isEmpty) return;
     final targets = feed.categories
@@ -297,6 +297,8 @@ class HomeFeedNotifier extends AsyncNotifier<HomeFeed> {
     _prewarmed = true;
     try {
       final repository = await ref.read(homeRepositoryProvider.future);
+      if (_disposed) return;
+      repository.warmFirstComments(feed);
       for (final category in targets) {
         final key = (
           category: category.id,

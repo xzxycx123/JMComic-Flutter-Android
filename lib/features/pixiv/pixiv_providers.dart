@@ -27,8 +27,7 @@ final pixivImageProvider =
   return ref.watch(pixivRepositoryProvider).loadImage(uri, cancelToken: token);
 });
 
-// Only mounted while the corresponding rating chip is available. A tap can
-// join the pending request instead of starting the same ranking a second time.
+// The home tab and discovery share the same first-page request.
 final pixivFirstRankProvider = FutureProvider.autoDispose
     .family<PixivSearchPage, PixivRankPeriod>((ref, period) async {
   final level = ref.watch(settingsProvider.select((s) => s.pixivContent));
@@ -68,12 +67,14 @@ final pixivRankPreviewProvider = FutureProvider.autoDispose
     }
   }
 
-  await Future.wait([worker(), worker()]);
+  await Future.wait(
+      List.generate(period == PixivRankPeriod.daily ? 8 : 2, (_) => worker()));
 });
 
 class PixivSearchState {
   const PixivSearchState({
     this.query = '',
+    this.rating,
     this.period,
     this.authorId,
     this.items = const [],
@@ -83,6 +84,7 @@ class PixivSearchState {
   });
 
   final String query;
+  final PixivContentLevel? rating;
   final PixivRankPeriod? period;
   final String? authorId;
   final List<PixivSearchHit> items;
@@ -110,8 +112,8 @@ class PixivSearchController extends AutoDisposeNotifier<PixivSearchState> {
         firstPage: usePreview ? ref.read(provider.future) : null);
   }
 
-  Future<void> submit(String query) =>
-      _start(PixivSearchState(query: query, nextPage: 1));
+  Future<void> submit(String query, {PixivContentLevel? rating}) =>
+      _start(PixivSearchState(query: query, rating: rating, nextPage: 1));
 
   Future<void> author(String author, String id) =>
       _start(PixivSearchState(query: author, authorId: id, nextPage: 1));
@@ -134,6 +136,7 @@ class PixivSearchController extends AutoDisposeNotifier<PixivSearchState> {
     _active = token;
     state = PixivSearchState(
       query: previous.query,
+      rating: previous.rating,
       period: previous.period,
       authorId: previous.authorId,
       items: previous.items,
@@ -148,13 +151,14 @@ class PixivSearchController extends AutoDisposeNotifier<PixivSearchState> {
               repository.ranking(period, pageNumber, cancelToken: token),
             (_, final author?) =>
               repository.authorWorks(author, pageNumber, cancelToken: token),
-            _ =>
-              repository.search(previous.query, pageNumber, cancelToken: token),
+            _ => repository.search(previous.query, pageNumber,
+                rating: previous.rating, cancelToken: token),
           });
       if (token.isCancelled) return;
       final seen = previous.items.map((item) => item.id).toSet();
       state = PixivSearchState(
         query: previous.query,
+        rating: previous.rating,
         period: previous.period,
         authorId: previous.authorId,
         items: List.unmodifiable([
@@ -167,6 +171,7 @@ class PixivSearchController extends AutoDisposeNotifier<PixivSearchState> {
       if (token.isCancelled) return;
       state = PixivSearchState(
         query: previous.query,
+        rating: previous.rating,
         period: previous.period,
         authorId: previous.authorId,
         items: previous.items,

@@ -86,6 +86,34 @@ void main() {
     _readerUri = null;
   });
 
+  testWidgets('详情未返回时已经开始加载首批评论', (tester) async {
+    final detail = Completer<JmAlbumDetail>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          albumDetailProvider('100').overrideWith((ref) => detail.future),
+          albumCommentsProvider.overrideWith(_StubComments.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const InterfaceStyleScope(
+            style: AppInterfaceStyle.metal,
+            child: AlbumPage(albumId: '100'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(AlbumPage)),
+    );
+    expect(container.exists(albumCommentsProvider('100')), isTrue);
+    expect(container.read(albumCommentsProvider('100')).hasValue, isTrue);
+    expect(detail.isCompleted, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    detail.complete(_album());
+  });
+
   Future<void> pumpAlbum(
     WidgetTester tester, {
     required JmAlbumDetail album,

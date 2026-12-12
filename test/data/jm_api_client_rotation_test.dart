@@ -81,6 +81,68 @@ void main() {
     );
   });
 
+  test('首条评论线路挂起时使用备用结果并取消首条', () async {
+    final pending = Completer<ResponseBody>();
+    late CancelToken slow;
+    final first = store.apiHosts.first;
+    dio.httpClientAdapter = _HostStubAdapter((options) {
+      expect(options.uri.path, '/forum');
+      if (options.uri.host == first) {
+        slow = options.cancelToken!;
+        return pending.future;
+      }
+      return _json(_envelope({'list': [], 'total': 0}));
+    });
+    final page = await client
+        .fetchComments(albumId: '100')
+        .timeout(const Duration(seconds: 2));
+    expect(page.items, isEmpty);
+    await slow.whenCancel.timeout(const Duration(seconds: 1));
+    expect(slow.isCancelled, isTrue);
+    expect(store.isCoolingDown(first), isFalse);
+    pending.complete(_json(''));
+  });
+
+  test('首屏评论最多预取四本，首读复用，刷新和翻页独立取数', () async {
+    final route = _HostStubAdapter((options) {
+      expect(options.uri.path, '/forum');
+      return _json(_envelope({'list': [], 'total': 0}));
+    });
+    dio.httpClientAdapter = route;
+    client.warmComments(['1', '2', '3', '4', '5']);
+    await client.fetchComments(albumId: '1');
+    expect(route.visited, hasLength(4));
+    await client.fetchComments(albumId: '1');
+    await client.fetchComments(albumId: '2', page: 2);
+    await client.fetchComments(albumId: '2');
+    expect(route.visited, hasLength(6));
+    client.restoreCookies({});
+    await client.fetchComments(albumId: '3');
+    expect(route.visited, hasLength(7));
+  });
+
+  test('卡片和详情共享在途请求，手动重载重新取数', () async {
+    final pending = Completer<ResponseBody>();
+    final started = Completer<void>();
+    final route = _HostStubAdapter((options) {
+      if (started.isCompleted) {
+        return _json(_envelope({'id': '100', 'name': '刷新'}));
+      }
+      started.complete();
+      return pending.future;
+    });
+    dio.httpClientAdapter = route;
+    final meta = client.fetchAlbumMeta('100');
+    final detail = client.getAlbum('100');
+    await started.future;
+    pending.complete(_json(_envelope({'id': '100', 'name': '样本'})));
+    await meta;
+    expect((await detail).title, '样本');
+    expect(route.visited, hasLength(1));
+    expect((await client.getAlbum('100')).title, '刷新');
+    expect(route.visited, hasLength(2));
+  });
+
   test('首台线路返回 HTML 时自动换线，并把成功线路记为 activeHost', () async {
     await store.setManualHost('dead.example.com');
 

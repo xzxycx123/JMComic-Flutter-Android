@@ -209,6 +209,8 @@ class JmApiClient implements JmApi {
     return hosts.isEmpty ? '' : hosts.first;
   }
 
+  bool get canLoadCovers => _prepared || _store.hasSavedImageHost;
+
   @override
   String get imageHost {
     if (_activeImageHost.isNotEmpty) return _activeImageHost;
@@ -235,13 +237,18 @@ class JmApiClient implements JmApi {
   // ---------------------------------------------------------------- 引导
   @override
   Future<void> prepare() async {
-    // 发现 + 实测（首次冷启动最多 2 批 × 5s；之后 3 分钟内直接复用报告）。
-    final report = await _resolver.refresh();
-    if (_store.apiHosts.isEmpty) {
-      throw JmApiException('没有可用 API 线路：${report.message}', network: true);
+    // /setting itself validates the route. Reserve discovery for outages,
+    // instead of waiting for every discovery source and probing it twice.
+    dynamic decoded;
+    try {
+      decoded = await _requestApi('/setting', startup: true);
+    } on JmContentException {
+      rethrow;
+    } on JmApiException {
+      if (!_autoSwitchHost()) rethrow;
+      await _resolver.refresh(force: true);
+      decoded = await _requestApi('/setting');
     }
-
-    final decoded = await _requestApi('/setting');
     await _applySetting(decoded);
     _prepared = true;
     // /setting 每次都会轮换 cookie，这里立刻落盘（冷启动掉登录的老根因）。
@@ -381,16 +388,26 @@ class JmApiClient implements JmApi {
   }
 
   // ---------------------------------------------------------------- 详情 / 章节
-  @override
-  Future<JmAlbumDetail> getAlbum(String albumId) async {
-    final root = await _requestApi(
-      '/album',
-      query: <String, String>{'id': albumId},
-    );
+  // Cards already fetch the full /album response for tags and likes. Let
+  // detail navigation claim that response once, including while in flight.
+  final _cardAlbums = <String, (DateTime, Future<Map<String, dynamic>>)>{};
+
+  Future<Map<String, dynamic>> _albumMap(String id) async {
+    final root = await _requestApi('/album', query: {'id': id});
     final map = asMap(root);
     if (map == null) {
       throw const JmApiException('专辑响应结构异常', network: true);
     }
+    return map;
+  }
+
+  @override
+  Future<JmAlbumDetail> getAlbum(String albumId) async {
+    final card = _cardAlbums.remove(albumId);
+    final map = await (card != null &&
+            DateTime.now().difference(card.$1) < const Duration(minutes: 2)
+        ? card.$2
+        : _albumMap(albumId));
     final album = JmResponseParser.album(map, albumId);
     final seriesId = album.seriesId.trim();
     if (seriesId.isNotEmpty && seriesId != '0' && seriesId != album.id) {
@@ -584,14 +601,21 @@ class JmApiClient implements JmApi {
   }
 
   @override
-  Future<void> setCookie(String name, String value) async =>
-      _jar.setCookie(name, value);
+  Future<void> setCookie(String name, String value) async {
+    _cardAlbums.clear();
+    _firstComments.clear();
+    _jar.setCookie(name, value);
+  }
 
   @override
   Map<String, String> get cookieSnapshot => _jar.snapshot();
 
   @override
-  void restoreCookies(Map<String, String> cookies) => _jar.restore(cookies);
+  void restoreCookies(Map<String, String> cookies) {
+    _cardAlbums.clear();
+    _firstComments.clear();
+    _jar.restore(cookies);
+  }
 
   // ---------------------------------------------------------------- 签到（服务端）
   @override
@@ -668,13 +692,18 @@ class JmApiClient implements JmApi {
 
   @override
   Future<JmAlbumMeta> fetchAlbumMeta(String albumId) async {
-    final root = await _requestApi(
-      '/album',
-      query: <String, String>{'id': albumId},
-    );
-    final map = asMap(root);
-    if (map == null) {
-      throw const JmApiException('专辑元数据响应结构异常', network: true);
+    final pending = _albumMap(albumId);
+    _cardAlbums.remove(albumId);
+    _cardAlbums[albumId] = (DateTime.now(), pending);
+    if (_cardAlbums.length > 40) _cardAlbums.remove(_cardAlbums.keys.first);
+    final Map<String, dynamic> map;
+    try {
+      map = await pending;
+    } catch (_) {
+      if (identical(_cardAlbums[albumId]?.$2, pending)) {
+        _cardAlbums.remove(albumId);
+      }
+      rethrow;
     }
     final meta = JmResponseParser.albumMeta(map);
     Log.d('JmAPI 元数据 $albumId：likes=${meta.likes} tags=${meta.tags.length}');
@@ -685,12 +714,42 @@ class JmApiClient implements JmApi {
   Future<int> fetchAlbumLikes(String albumId) async =>
       (await fetchAlbumMeta(albumId)).likes;
 
+  final _firstComments = <String, (DateTime, Future<JmCommentPage>)>{};
+
+  /// 仅预取首屏，进入详情后消费一次，刷新、翻页继续请求服务器。
+  void warmComments(Iterable<String> ids) {
+    for (final id in ids.take(4)) {
+      if (_firstComments.length >= 4 || _firstComments.containsKey(id)) {
+        continue;
+      }
+      final pending = fetchComments(albumId: id);
+      _firstComments[id] = (DateTime.now(), pending);
+      unawaited(
+        pending.then<void>(
+          (_) {},
+          onError: (Object error) {
+            if (identical(_firstComments[id]?.$2, pending)) {
+              _firstComments.remove(id);
+            }
+          },
+        ),
+      );
+    }
+  }
+
   @override
   Future<JmCommentPage> fetchComments({
     required String albumId,
     int page = 1,
     String mode = 'manhua',
   }) async {
+    if (page == 1 && mode == 'manhua') {
+      final cached = _firstComments.remove(albumId);
+      if (cached != null &&
+          DateTime.now().difference(cached.$1) < const Duration(minutes: 1)) {
+        return cached.$2;
+      }
+    }
     final decoded = await _requestApi(
       '/forum',
       query: <String, String>{'page': '$page', 'aid': albumId, 'mode': mode},
@@ -709,6 +768,7 @@ class JmApiClient implements JmApi {
     if (trimmed.isEmpty) {
       throw const JmContentException('评论内容不能为空');
     }
+    _firstComments.remove(albumId);
     final decoded = await _requestApi(
       '/comment',
       method: 'POST',
@@ -805,6 +865,7 @@ class JmApiClient implements JmApi {
   // ---------------------------------------------------------------- 底层
   Future<dynamic> _requestApi(
     String path, {
+    bool startup = false,
     Map<String, String>? query,
     String tokenSecret = JmConstants.tokenSecret,
     String method = 'GET',
@@ -823,7 +884,33 @@ class JmApiClient implements JmApi {
     final failures = <String>[];
     final deadline = DateTime.now().add(JmConstants.requestTotalBudget);
     Object? lastError;
-    for (final host in hosts) {
+    final parallel = method == 'GET' &&
+        hosts.length > 1 &&
+        const {
+          '/setting',
+          '/album',
+          '/forum',
+          '/promote',
+          '/latest',
+          '/categories',
+          '/categories/filter',
+        }.contains(path);
+    if (parallel) {
+      try {
+        return await _readPair(
+          hosts.take(2).toList(),
+          path,
+          query,
+          startup ? const Duration(seconds: 3) : attemptTimeout,
+        );
+      } on JmContentException {
+        rethrow;
+      } on JmApiException catch (error) {
+        if (startup || hosts.length == 2) rethrow;
+        failures.add(error.toString());
+      }
+    }
+    for (final host in hosts.skip(parallel ? 2 : 0)) {
       // 总预算到点就停：宁可报「部分线路超时」，也不让首屏等满 7 台。
       if (failures.isNotEmpty && DateTime.now().isAfter(deadline)) {
         failures.add('剩余 ${hosts.length - failures.length} 台因总预算用尽未尝试');
@@ -880,6 +967,79 @@ class JmApiClient implements JmApi {
       network: true,
       cause: lastError,
     );
+  }
+
+  Future<dynamic> _readPair(
+    List<String> hosts,
+    String path,
+    Map<String, String>? query,
+    Duration limit,
+  ) async {
+    final result = Completer<dynamic>();
+    final cancel = CancelToken();
+    var started = 0;
+    var failed = 0;
+    Timer? hedge;
+    Future<void> request() async {
+      if (started == 2 || result.isCompleted) return;
+      final host = hosts[started++];
+      final sw = Stopwatch()..start();
+      try {
+        final data = await _requestApiOnHost(
+          host,
+          path,
+          query: query,
+          tokenSecret: JmConstants.tokenSecret,
+          budget: limit,
+          cancelToken: cancel,
+        );
+        if (result.isCompleted) return;
+        _activeHost = host;
+        result.complete(data);
+        await Future.wait([
+          _store.markApiHostWorking(host),
+          _store.recordHealth(
+            host,
+            JmHostKind.api,
+            ok: true,
+            latencyMs: sw.elapsedMilliseconds,
+            status: 'ok',
+          ),
+        ]);
+      } on JmContentException catch (error, stack) {
+        if (!result.isCompleted) result.completeError(error, stack);
+      } catch (error) {
+        if (result.isCompleted) return;
+        failed++;
+        if (failed == 2) {
+          result.completeError(
+            JmApiException(
+              '两条 API 线路均失败',
+              network: true,
+              cause: error,
+            ),
+          );
+        } else {
+          unawaited(request());
+        }
+        await _store.recordHealth(
+          host,
+          JmHostKind.api,
+          ok: false,
+          latencyMs: sw.elapsedMilliseconds,
+          status: _statusOf(error),
+        );
+      }
+    }
+
+    try {
+      hedge = Timer(const Duration(milliseconds: 140), request);
+      unawaited(request());
+      return await result.future;
+    } finally {
+      hedge?.cancel();
+      cancel.cancel();
+    }
   }
 
   /// 健康度排序后的尝试顺序：冷却中的失败线路排到最后；
@@ -951,12 +1111,14 @@ class JmApiClient implements JmApi {
     bool allowEmptyData = false,
     bool strictErrorMsg = false,
     Duration? budget,
+    CancelToken? cancelToken,
   }) async {
     final ts = _timestamp();
     final Response<String> response;
     try {
       response = await withDioDeadline(
         budget ?? attemptTimeout,
+        cancelToken: cancelToken,
         (token) => _dio.request<String>(
           'https://$host$path',
           cancelToken: token,

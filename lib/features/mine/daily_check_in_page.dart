@@ -171,7 +171,7 @@ class _Body extends ConsumerWidget {
               ),
               const SizedBox(width: 10),
               AppButton.text(
-                onPressed: () => context.push('/mine/settings'),
+                onPressed: () => context.push('/mine/settings/jm'),
                 cornerRadius: AppColors.radiusPill,
                 label: '线路设置',
               ),

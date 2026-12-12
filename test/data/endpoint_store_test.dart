@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jm_comic/core/constants/jm_constants.dart';
 import 'package:jm_comic/data/local/endpoint_store.dart';
 import 'package:jm_comic/data/models/jm_host_entry.dart';
 
@@ -95,19 +96,6 @@ void main() {
     expect(store.apiHealth, isEmpty);
 
     await store.clearDiscovered();
-    expect(store.apiHosts, JmHostConstantsFallback.defaults);
+    expect(store.apiHosts, JmConstants.defaultApiHosts);
   });
-}
-
-/// 用常量做断言时避免在测试里重复写死列表。
-abstract final class JmHostConstantsFallback {
-  static const List<String> defaults = <String>[
-    'www.cdnutc.cc',
-    'www.cdngwc.net',
-    'www.cdngwc.cc',
-    'www.cdngwc.club',
-    'www.cdnbtd.cc',
-    'www.cdnhjk.net',
-    'www.cdnutc.me',
-  ];
 }

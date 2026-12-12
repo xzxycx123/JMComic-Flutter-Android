@@ -9,6 +9,7 @@ import '../config/app_config.dart';
 abstract final class AppImages {
   /// 应用主图标 384（关于页 / 启动展示）。
   static const String appIcon = 'assets/images/app_icon.png';
+  static const String brandLogo = 'assets/images/brand_logo.png';
 
   /// 黑猫加载动画（透明底 96px，列表/阅读器内联用）。
   static const String loadingCat = 'assets/images/loading_cat.gif';
@@ -35,8 +36,16 @@ class BrandMark extends StatelessWidget {
     this.size = 26,
     this.radius = 8,
     this.semanticLabel = AppConfig.appName,
-  });
+  }) : asset = AppImages.appIcon;
 
+  const BrandMark.jm({
+    super.key,
+    this.size = 26,
+    this.radius = 8,
+  })  : asset = AppImages.brandLogo,
+        semanticLabel = 'JMComic';
+
+  final String asset;
   final double size;
   final double radius;
   final String semanticLabel;
@@ -46,7 +55,7 @@ class BrandMark extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: Image.asset(
-        AppImages.appIcon,
+        asset,
         width: size,
         height: size,
         fit: BoxFit.cover,
@@ -59,7 +68,7 @@ class BrandMark extends StatelessWidget {
             color: Theme.of(context).colorScheme.primaryContainer,
             child: Center(
               child: Text(
-                'CV',
+                asset == AppImages.brandLogo ? 'JM' : 'CV',
                 style: TextStyle(
                   fontSize: size * 0.42,
                   fontWeight: FontWeight.w800,

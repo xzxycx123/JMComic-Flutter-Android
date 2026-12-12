@@ -40,6 +40,8 @@ class AlbumPage extends ConsumerWidget {
       });
     });
     final detail = ref.watch(albumDetailProvider(albumId));
+    // 评论与详情同时加载，章节重定向时评论区仍使用解析后的专辑 ID。
+    ref.watch(albumCommentsProvider(albumId).select((s) => s.hasError));
 
     return detail.when(
       skipLoadingOnRefresh: false,
@@ -57,6 +59,9 @@ class AlbumPage extends ConsumerWidget {
           onAction: () {
             retryFailedBootstrap(ref);
             ref.invalidate(albumDetailProvider(albumId));
+            if (ref.read(albumCommentsProvider(albumId)).hasError) {
+              ref.invalidate(albumCommentsProvider(albumId));
+            }
           },
         ),
       ),

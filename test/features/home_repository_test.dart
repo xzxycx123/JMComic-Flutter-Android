@@ -17,8 +17,12 @@ void main() {
 
   group('HomeRepository', () {
     test('聚合四类区块', () async {
-      final repository = HomeRepository(api: FakeJmApi());
-      final feed = await repository.fetchFeed();
+      final api = FakeJmApi();
+      final repository = HomeRepository(api: api);
+      final pending = repository.fetchFeed();
+      // The fourth request starts before any of the first three completes.
+      expect(api.filterCalls, 1);
+      final feed = await pending;
 
       expect(feed.modules.length, 2);
       expect(feed.banners.length, 2);

@@ -58,8 +58,12 @@ class ReadingHistoryEntry {
   final String chapterId;
   final ReaderProgress progress;
 
+  // JM 章节编号均为数字，Pixiv 使用独立的固定后缀。
+  bool get isPixiv => chapterId == ProgressStore.pixivChapter;
+  String get source => isPixiv ? 'Pixiv' : 'JM';
+
   String get displayTitle => progress.albumTitle.trim().isEmpty
-      ? 'JM$albumId'
+      ? '$source$albumId'
       : progress.albumTitle.trim();
 
   String get subtitle {
@@ -91,6 +95,14 @@ class ProgressStore {
   ProgressStore(this._box);
 
   final Box<dynamic> _box;
+
+  static const pixivChapter = 'pixiv';
+
+  Future<void> removeEntries(Iterable<ReadingHistoryEntry> entries) async {
+    await _box
+        .deleteAll(entries.map((e) => keyFor(e.albumId, e.chapterId)).toList());
+    _markChanged();
+  }
 
   static String keyFor(String albumId, String chapterId) =>
       'progress:$albumId:$chapterId';

@@ -12,6 +12,7 @@ import '../../data/local/progress_store.dart';
 import '../../data/local/session_store.dart';
 import '../../data/local/settings_store.dart';
 import '../../data/local/pixiv_image_cache.dart';
+import '../../data/local/pixiv_list_cache.dart';
 import '../../data/repositories/album_repository.dart';
 import '../../data/repositories/catalog_repository.dart';
 import '../../data/repositories/download_repository.dart';
@@ -106,7 +107,7 @@ final Provider<JmApi> jmApiProvider = Provider<JmApi>(
   ),
 );
 
-/// 冷启动引导：域名发现 + /setting（cookie / img_host / appVersion）。
+/// 冷启动引导：直接请求 /setting，失败时再发现线路。
 /// 失败时抛错，UI 侧展示可重试的错误态。
 final FutureProvider<JmApi> jmBootstrapProvider =
     FutureProvider<JmApi>((ref) async {
@@ -158,7 +159,12 @@ final Provider<SearchHistoryStore> searchHistoryStoreProvider =
 // ---------------------------------------------------------------- 仓储
 final FutureProvider<HomeRepository> homeRepositoryProvider =
     FutureProvider<HomeRepository>((ref) async {
-  final api = await ref.watch(jmBootstrapProvider.future);
+  // 游客首页的公开接口可与 /setting 并行，有会话时先等 cookie 轮换。
+  final bootstrap = ref.watch(jmBootstrapProvider.future);
+  final client = ref.watch(jmApiProvider);
+  final api = client is JmApiClient && client.cookieSnapshot.isEmpty
+      ? client
+      : await bootstrap;
   const scraper = JmHtmlScraper();
   final dio = ref.watch(jmDioProvider);
   return HomeRepository(
@@ -198,6 +204,7 @@ final _pixivApiProvider = Provider<PixivApiClient>((ref) {
   final dio = createJmDio(
     connectTimeout: const Duration(seconds: 5),
     ioTimeout: const Duration(seconds: 12),
+    idleTimeout: const Duration(seconds: 60),
     followRedirects: false,
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
         'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -235,6 +242,10 @@ final Provider<PixivRepository> pixivRepositoryProvider =
     mirror: ref.watch(pixivImageMirrorProvider),
     metadataCooldown: ref.watch(_pixivMetadataCooldown),
     recentArtworks: {},
+    listCache: PixivListCache(
+      Hive.box<dynamic>(HiveBoxes.feedCache),
+      '${config.$1.name}:${config.$4.name}:${config.$2}',
+    ),
     cache: ref.watch(pixivImageCacheProvider),
     preferOfficial: const String.fromEnvironment('JM_PROXY').trim().isNotEmpty,
   );

@@ -1,7 +1,8 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../core/di/providers.dart';
 import '../../core/theme/app_typography.dart';
@@ -92,13 +93,34 @@ Future<UpdateChoice?> showUpdateDialog({
   );
 }
 
-/// 下载 APK -> 拉起系统安装器；全程自带进度弹窗。
+final updateDownloadingProvider = StateProvider<bool>((ref) => false);
+
+/// 下载任务由应用持有，关闭进度窗口后依然可以完成安装流程。
 Future<void> installRelease({
   required BuildContext context,
   required WidgetRef ref,
   required ReleaseInfo release,
 }) async {
-  final repository = ref.read(updateRepositoryProvider);
+  final busy = ref.read(updateDownloadingProvider.notifier);
+  if (busy.state) {
+    AppToast.show(context, '更新正在下载');
+    return;
+  }
+  busy.state = true;
+  final root = Navigator.of(context, rootNavigator: true);
+  try {
+    await _install(context, ref.read(updateRepositoryProvider), release, root);
+  } finally {
+    if (root.mounted) busy.state = false;
+  }
+}
+
+Future<void> _install(
+  BuildContext context,
+  UpdateRepository repository,
+  ReleaseInfo release,
+  NavigatorState root,
+) async {
   // atom 兜底没有附件信息：先按 tag 读一次 assets 面板，确认能装再下载。
   final asset = await repository.resolveApk(release);
   if (!context.mounted) return;
@@ -119,13 +141,13 @@ Future<void> installRelease({
     release: release,
     asset: asset,
   );
-  if (!context.mounted) return;
+  if (!root.mounted) return;
   final path = outcome.path;
   if (path == null) {
     final error = outcome.error;
     if (error != null) {
       AppToast.showError(
-        context,
+        root.context,
         '下载失败',
         error,
         duration: const Duration(seconds: 5),
@@ -135,16 +157,16 @@ Future<void> installRelease({
   }
 
   final launched = await repository.installApk(path);
-  if (!context.mounted) return;
+  if (!root.mounted) return;
   if (launched) {
-    AppToast.show(context, '已启动安装器，按提示完成安装');
+    AppToast.show(root.context, '已启动安装器，按提示完成安装');
     return;
   }
   // 安装器拉不起来（常见于未授予「安装未知来源应用」）：退回发布页。
   await repository.openReleasePage(release);
-  if (!context.mounted) return;
+  if (!root.mounted) return;
   AppToast.show(
-    context,
+    root.context,
     '安装包已下载，但没能拉起安装器；已打开发布页',
     duration: const Duration(seconds: 5),
   );
@@ -231,172 +253,81 @@ Future<_DownloadOutcome> _showDownloadDialog({
   required ReleaseInfo release,
   required ReleaseAsset asset,
 }) async {
-  var outcome = const _DownloadOutcome.cancelled();
-  final body = _UpdateDownloadBody(
-    repository: repository,
-    release: release,
-    asset: asset,
-    onResult: (value) => outcome = value,
-  );
-
-  if (!context.isLiquidGlass) {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text('下载更新 ${release.versionLabel}'),
-        content: SizedBox(width: 300, child: body),
-      ),
-    );
-    return outcome;
-  }
-
-  final materialTheme = Theme.of(context);
-  final tokens = AppGlassTheme.of(context);
-  BuildContext? dialogContext;
-  await GlassDialog.show<void>(
-    context: context,
-    title: '下载更新 ${release.versionLabel}',
-    settings: tokens.overlay,
-    quality: AppGlassTheme.overlayQuality,
-    barrierDismissible: false,
-    content: Builder(
-      builder: (context) {
-        dialogContext = context;
-        return Theme(
-          data: materialTheme,
-          child: InheritedGlassSurfaceStyle(
-            surfaceStyle: GlassSurfaceStyle.solid,
-            child: Material(
-              type: MaterialType.transparency,
-              child: body,
-            ),
-          ),
-        );
-      },
-    ),
-    actions: <GlassDialogAction>[
-      GlassDialogAction(
-        label: '取消下载',
-        onPressed: () {
-          final ctx = dialogContext;
-          if (ctx != null && ctx.mounted) Navigator.of(ctx).pop();
-        },
-      ),
-    ],
-  );
-  return outcome;
-}
-
-/// 下载中：进度条 + 已下载量 + 取消按钮（两套主题渲染同一份内容）。
-class _UpdateDownloadBody extends StatefulWidget {
-  const _UpdateDownloadBody({
-    required this.repository,
-    required this.release,
-    required this.asset,
-    required this.onResult,
-  });
-
-  final UpdateRepository repository;
-  final ReleaseInfo release;
-  final ReleaseAsset asset;
-  final ValueChanged<_DownloadOutcome> onResult;
-
-  @override
-  State<_UpdateDownloadBody> createState() => _UpdateDownloadBodyState();
-}
-
-class _UpdateDownloadBodyState extends State<_UpdateDownloadBody> {
-  final CancelToken _token = CancelToken();
-  double? _progress;
-  String _status = '正在连接 GitHub…';
-  bool _finished = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _start();
-  }
-
-  @override
-  void dispose() {
-    // 用户中途关掉弹窗：取消正在跑的下载，别让 dio 继续吃流量。
-    if (!_token.isCancelled) _token.cancel('对话框已关闭');
-    super.dispose();
-  }
-
-  Future<void> _start() async {
+  final token = CancelToken();
+  final progress = ValueNotifier<(int, int)>((0, 0));
+  final result = Completer<_DownloadOutcome>();
+  bool started = false;
+  Future<void> start(BuildContext dialog) async {
+    late final _DownloadOutcome outcome;
     try {
-      final path = await widget.repository.downloadApk(
-        widget.release,
-        asset: widget.asset,
-        cancelToken: _token,
+      final path = await repository.downloadApk(
+        release,
+        asset: asset,
+        cancelToken: token,
         onProgress: (received, total) {
-          if (!mounted) return;
-          setState(() {
-            _progress = total > 0 ? (received / total).clamp(0.0, 1.0) : null;
-            _status = total > 0
-                ? '已下载 ${_mb(received)} / ${_mb(total)}'
-                : '已下载 ${_mb(received)}';
-          });
+          if (!token.isCancelled) progress.value = (received, total);
         },
       );
-      if (!mounted) return;
-      _finished = true;
-      widget.onResult(_DownloadOutcome.completed(path));
-      Navigator.of(context).pop();
+      outcome = _DownloadOutcome.completed(path);
     } catch (error) {
-      if (!mounted) return;
-      _finished = true;
-      final message = error is ReleaseDownloadException
-          ? error.message
-          : error.toString().replaceFirst('Exception: ', '');
-      widget.onResult(_DownloadOutcome.failed(message));
-      Navigator.of(context).pop();
+      outcome = _DownloadOutcome.failed(
+        error is ReleaseDownloadException ? error.message : error.toString(),
+      );
+    }
+    if (!result.isCompleted) result.complete(outcome);
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.of(dialog).pop(true);
     }
   }
 
-  static String _mb(int bytes) =>
-      '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        AppProgressIndicator.linear(
-          value: _progress,
-          minHeight: 4,
-          semanticsLabel: '更新包下载进度',
-          semanticsValue:
-              _progress == null ? null : '${(_progress! * 100).round()}%',
-        ),
-        const SizedBox(height: 10),
-        Text(
-          _status,
-          style: AppTypography.caption.copyWith(color: scheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 14),
-        Align(
-          alignment: Alignment.centerRight,
-          child: AppButton.text(
-            onPressed: () {
-              if (_finished) return;
-              _token.cancel('用户取消');
-              widget.onResult(const _DownloadOutcome.cancelled());
-              Navigator.of(context).pop();
-            },
-            style: TextButton.styleFrom(
-              foregroundColor: scheme.onSurfaceVariant,
-              textStyle: AppTypography.caption,
-              minimumSize: const Size(0, 32),
-            ),
-            child: const Text('取消下载'),
-          ),
-        ),
-      ],
-    );
+  final keep = await AppDialog.show<bool>(
+    context: context,
+    title: '下载更新 ${release.versionLabel}',
+    barrierDismissible: false,
+    contentBuilder: (dialog) {
+      if (!started) {
+        started = true;
+        scheduleMicrotask(() => start(dialog));
+      }
+      return ValueListenableBuilder<(int, int)>(
+        valueListenable: progress,
+        builder: (_, data, child) {
+          final (received, total) = data;
+          final fraction =
+              total > 0 ? (received / total).clamp(0.0, 1.0) : null;
+          String mb(int bytes) =>
+              '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AppProgressIndicator.linear(
+                value: fraction,
+                minHeight: 4,
+                semanticsLabel: '更新包下载进度',
+              ),
+              const SizedBox(height: 10),
+              Text(
+                received == 0
+                    ? '正在连接…'
+                    : total > 0
+                        ? '${mb(received)} / ${mb(total)}'
+                        : mb(received),
+                style: AppTypography.caption,
+              ),
+            ],
+          );
+        },
+      );
+    },
+    actions: const [
+      AppDialogAction(label: '取消', result: false),
+      AppDialogAction(label: '后台下载', result: true, primary: true),
+    ],
+  );
+  if (keep != true) {
+    token.cancel('用户取消');
+    return const _DownloadOutcome.cancelled();
   }
+  return result.future;
 }

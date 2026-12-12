@@ -7,6 +7,8 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/interface_style_scope.dart';
 import '../../core/ui/glass/app_glass_page.dart';
 import '../../data/local/settings_store.dart';
+import '../../data/models/pixiv_artwork.dart';
+import '../pixiv/pixiv_providers.dart';
 import '../update/update_gate.dart';
 import 'glass_nav_bar.dart';
 
@@ -28,7 +30,11 @@ class _ShellPageState extends ConsumerState<ShellPage> {
   @override
   Widget build(BuildContext context) {
     final navigationShell = widget.navigationShell;
+    final jm = ref.watch(settingsProvider.select((s) => s.jmEnabled));
     final pixiv = ref.watch(settingsProvider.select((s) => s.pixivEnabled));
+    if (pixiv && navigationShell.currentIndex == 0) {
+      ref.watch(pixivRankPreviewProvider(PixivRankPeriod.daily));
+    }
     // 启动即检查新版本（开关在设置页，检查结果进 updateCheckProvider）。
     final body = UpdateGate(
       child: KeyedSubtree(key: _bodyKey, child: navigationShell),
@@ -40,8 +46,9 @@ class _ShellPageState extends ConsumerState<ShellPage> {
       );
     }
 
-    final hideDock = navigationShell.currentIndex == 1 &&
-        MediaQuery.viewInsetsOf(context).bottom > 0;
+    final hideDock = (!jm && !pixiv) ||
+        navigationShell.currentIndex == 1 &&
+            MediaQuery.viewInsetsOf(context).bottom > 0;
     final theme = navigationShell.currentIndex == 1
         ? AppTheme.pixiv(Theme.of(context).brightness, context.interfaceStyle)
         : Theme.of(context);
@@ -59,6 +66,7 @@ class _ShellPageState extends ConsumerState<ShellPage> {
                   ? null
                   : LiquidGlassNavBar(
                       currentIndex: navigationShell.currentIndex,
+                      showJm: jm,
                       showPixiv: pixiv,
                       onSelect: selectBranch,
                     ),
@@ -70,6 +78,7 @@ class _ShellPageState extends ConsumerState<ShellPage> {
                   ? null
                   : GlassNavBar(
                       currentIndex: navigationShell.currentIndex,
+                      showJm: jm,
                       showPixiv: pixiv,
                       onSelect: selectBranch,
                     ),

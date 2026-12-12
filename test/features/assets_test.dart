@@ -9,6 +9,7 @@ void main() {
 
   const images = <String>[
     AppImages.appIcon,
+    AppImages.brandLogo,
     AppImages.loadingCat,
     AppImages.loadingCatLarge,
     AppImages.loadingCatFrame,

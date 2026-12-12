@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:jm_comic/core/di/providers.dart';
 import 'package:jm_comic/data/local/download_store.dart';
 import 'package:jm_comic/data/models/download_record.dart';
-import 'package:jm_comic/features/download/history_page.dart';
+import 'package:jm_comic/features/mine/cache_page.dart';
 
 import '../helpers/test_env.dart';
 
@@ -19,56 +20,69 @@ void main() {
     await clearTestBoxes();
   });
 
-  test('HistoryFilter 按状态筛选', () {
-    const succeeded = DownloadRecord(
-      workId: 'a',
-      albumId: '1',
-      state: DownloadState.succeeded,
-      pageCount: 3,
+  testWidgets('缓存书架只展示成功导出的漫画，打开 PDF 并确认移除记录', (tester) async {
+    final history = MemoryDownloadHistory();
+    addTearDown(history.dispose);
+    for (final item in const [
+      DownloadRecord(
+        workId: 'a',
+        albumId: '1',
+        title: '离线测试',
+        state: DownloadState.succeeded,
+        pdfUri: 'content://books/1',
+        pageCount: 42,
+      ),
+      DownloadRecord(
+        workId: 'b',
+        albumId: '2',
+        state: DownloadState.failed,
+        pdfPath: 'old.pdf',
+      ),
+      DownloadRecord(
+        workId: 'c',
+        albumId: '3',
+        state: DownloadState.succeeded,
+        pdfUri: ' ',
+      ),
+      DownloadRecord(workId: 'd', albumId: '4'),
+    ]) {
+      await history.add(item);
+    }
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, state) => const CachePage()),
+        GoRoute(
+          path: '/pdf',
+          builder: (_, state) => Text(state.uri.queryParameters['uri']!),
+        ),
+      ],
     );
-    const failed = DownloadRecord(
-      workId: 'b',
-      albumId: '2',
-      state: DownloadState.failed,
-      error: 'boom',
-    );
-    const running = DownloadRecord(workId: 'c', albumId: '3', state: DownloadState.running);
-
-    expect(HistoryFilter.succeeded.matches(succeeded), isTrue);
-    expect(HistoryFilter.succeeded.matches(failed), isFalse);
-    expect(HistoryFilter.failed.matches(failed), isTrue);
-    expect(HistoryFilter.all.matches(running), isFalse, reason: '进行中的任务不进历史');
-    expect(HistoryFilter.all.matches(succeeded), isTrue);
-  });
-
-  test('historySummary 汇总完成/失败数量', () {
-    expect(historySummary(const <DownloadRecord>[]), '');
-    expect(
-      historySummary(const <DownloadRecord>[
-        DownloadRecord(workId: 'a', albumId: '1', state: DownloadState.succeeded),
-        DownloadRecord(workId: 'b', albumId: '2', state: DownloadState.failed),
-        DownloadRecord(workId: 'c', albumId: '3', state: DownloadState.succeeded),
-      ]),
-      '完成 2 · 失败 1',
-    );
-  });
-
-  testWidgets('历史页空态 + 筛选切换', (tester) async {
+    addTearDown(router.dispose);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: <Override>[
-          downloadHistoryProvider.overrideWithValue(MemoryDownloadHistory()),
-        ],
-        child: const MaterialApp(home: HistoryPage()),
+        overrides: [downloadHistoryProvider.overrideWithValue(history)],
+        child: MaterialApp.router(routerConfig: router),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 100));
-
-    expect(find.text('历史记录'), findsOneWidget);
-    expect(find.text('还没有下载记录'), findsOneWidget);
-
-    await tester.tap(find.text('失败'));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('这个筛选下没有记录'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('移除记录'), findsOneWidget);
+    expect(find.text('42 页'), findsOneWidget);
+    await tester.tap(find.text('离线测试'));
+    await tester.pumpAndSettle();
+    expect(find.text('content://books/1'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('移除记录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(history.records, hasLength(4));
+    await tester.tap(find.byTooltip('移除记录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移除'));
+    await tester.pumpAndSettle();
+    expect(history.records, hasLength(3));
+    expect(find.text('暂无缓存内容'), findsOneWidget);
+    expect(find.text('前往下载'), findsOneWidget);
   });
 }

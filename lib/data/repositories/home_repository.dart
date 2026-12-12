@@ -36,6 +36,17 @@ class HomeRepository {
   /// 冷启动：先给缓存（标 fromCache），后台再刷。
   HomeFeed? readCache() => readCachedFeed(_cacheBox);
 
+  void warmFirstComments(HomeFeed feed) {
+    final api = _api;
+    if (api is! JmApiClient) return;
+    final cards = feed.modules.isEmpty ? feed.grid : feed.modules.first.items;
+    api.warmComments({
+      ...cards.take(3).map((item) => item.id),
+      if (feed.modules.length > 1 && feed.modules[1].first != null)
+        feed.modules[1].first!.id,
+    });
+  }
+
   /// 不依赖 JmApi 的缓存读取：首页可以在网络/引导就绪前先把上次的内容画出来。
   static HomeFeed? readCachedFeed(Box<dynamic>? box) {
     final raw = box?.get(_keyFeed);
@@ -49,7 +60,9 @@ class HomeRepository {
     final stamp = cachedAt is int ? cachedAt : 0;
     return feed.copyWith(
       fromCache: true,
-      updatedAt: stamp <= 0 ? feed.updatedAt : DateTime.fromMillisecondsSinceEpoch(stamp),
+      updatedAt: stamp <= 0
+          ? feed.updatedAt
+          : DateTime.fromMillisecondsSinceEpoch(stamp),
     );
   }
 
@@ -92,44 +105,44 @@ class HomeRepository {
     List<JmAlbumSummary> grid = const <JmAlbumSummary>[];
     var total = 0;
 
-    try {
-      modules = await _api.fetchPromote();
-    } catch (error) {
-      errors.add('推荐分区加载失败');
-      Log.w('fetchPromote 失败：$error');
+    Future<String?> section(String label, Future<void> Function() load) async {
+      try {
+        await load();
+        return null;
+      } catch (error) {
+        Log.w('$label加载失败：$error');
+        return '$label加载失败';
+      }
     }
 
-    try {
-      latest = await _api.fetchLatest(page: 1);
-    } catch (error) {
-      errors.add('最新上架加载失败');
-      Log.w('fetchLatest 失败：$error');
-    }
-
-    try {
-      categories = await _api.fetchCategories();
-    } catch (error) {
-      errors.add('分类加载失败');
-      Log.w('fetchCategories 失败：$error');
-    }
-
-    try {
-      final page = await _api.fetchFilter(
-        page: 1,
-        categorySlug: categorySlug,
-        order: order,
-      );
-      grid = page.content;
-      total = page.total;
-    } catch (error) {
-      errors.add('瀑布流加载失败');
-      Log.w('fetchFilter 失败：$error');
-    }
+    final results = await Future.wait([
+      section('推荐分区', () async {
+        modules = await _api.fetchPromote();
+      }),
+      section('最新上架', () async {
+        latest = await _api.fetchLatest(page: 1);
+      }),
+      section('分类', () async {
+        categories = await _api.fetchCategories();
+      }),
+      section('瀑布流', () async {
+        final page = await _api.fetchFilter(
+          page: 1,
+          categorySlug: categorySlug,
+          order: order,
+        );
+        grid = page.content;
+        total = page.total;
+      }),
+    ]);
+    errors.addAll(results.whereType<String>());
 
     if (modules.isEmpty && latest.isEmpty && grid.isEmpty) {
       final fallback = await _htmlFallback?.call();
       if (fallback != null) {
-        return fallback.copyWith(categories: _categoriesWithFallback(categories));
+        return fallback.copyWith(
+          categories: _categoriesWithFallback(categories),
+        );
       }
       if (cached != null) {
         return cached.copyWith(partialErrors: const <String>['网络不可用，显示缓存内容']);
@@ -176,7 +189,8 @@ class HomeRepository {
     final persist = persistCache ?? categorySlug.isEmpty;
     if (current.gridExhausted) return current;
     if (current.gridTotal >= AppConfig.maxServerTotal &&
-        current.gridPage >= (AppConfig.maxServerTotal / AppConfig.pageSize).ceil()) {
+        current.gridPage >=
+            (AppConfig.maxServerTotal / AppConfig.pageSize).ceil()) {
       return current.copyWith(gridExhausted: true);
     }
     final nextPage = current.gridPage + 1;
@@ -238,7 +252,9 @@ class HomeRepository {
   static List<JmCategory> _categoriesWithFallback(List<JmCategory> categories) {
     if (categories.isNotEmpty) return categories;
     return JmCategoryFallback.items
-        .map((item) => JmCategory(id: item.id, name: item.name, slug: item.slug))
+        .map(
+          (item) => JmCategory(id: item.id, name: item.name, slug: item.slug),
+        )
         .toList(growable: false);
   }
 }

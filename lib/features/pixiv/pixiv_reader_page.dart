@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/di/providers.dart';
 import '../../core/theme/app_colors.dart';
+import '../../data/local/progress_store.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/ui/glass/app_glass.dart';
 import '../../data/local/settings_store.dart';
@@ -98,6 +100,7 @@ class _PixivReaderState extends ConsumerState<_PixivReader> {
     super.initState();
     _position = widget.initialPage.clamp(1, _total);
     _horizontal = PageController(initialPage: _position - 1, keepPage: false);
+    _recordPage();
     unawaited(_useEdgeToEdge());
     _restartHudTimer();
   }
@@ -131,9 +134,31 @@ class _PixivReaderState extends ConsumerState<_PixivReader> {
     });
   }
 
+  void _recordPage() {
+    final store = ref.read(progressStoreProvider);
+    unawaited(
+      store
+          .write(
+        widget.id,
+        ProgressStore.pixivChapter,
+        ReaderProgress(
+          page: _page,
+          total: _total,
+          updatedAt: DateTime.now().millisecondsSinceEpoch,
+          albumTitle: widget.artwork.title,
+          chapterTitle: widget.artwork.author,
+        ),
+      )
+          .catchError((Object error) {
+        debugPrint('Pixiv 阅读进度保存失败：$error');
+      }),
+    );
+  }
+
   void _setPosition(int position) {
     if (_position == position) return;
     setState(() => _position = position);
+    if (position <= _total) _recordPage();
     if (_previewPage == null) _restartHudTimer();
   }
 

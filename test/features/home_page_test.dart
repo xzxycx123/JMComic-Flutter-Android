@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jm_comic/core/di/providers.dart';
+import 'package:jm_comic/core/icons/app_images.dart';
 import 'package:jm_comic/data/models/home_feed.dart';
 import 'package:jm_comic/data/models/jm_album_summary.dart';
 import 'package:jm_comic/data/repositories/home_repository.dart';
@@ -47,6 +48,12 @@ void main() {
     );
     await _pumpFrames(tester);
 
+    expect(find.text('JMComic'), findsOneWidget);
+    expect(find.text('Comic Viewer'), findsNothing);
+    expect(
+      tester.widget<BrandMark>(find.byType(BrandMark)).asset,
+      AppImages.brandLogo,
+    );
     expect(find.byType(HeroBanner), findsOneWidget);
     expect(find.byType(CategoryChips), findsOneWidget);
     expect(find.byType(SectionHeader), findsWidgets);

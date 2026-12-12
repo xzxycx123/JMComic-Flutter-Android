@@ -14,17 +14,19 @@ class GlassNavBar extends StatelessWidget {
   const GlassNavBar({
     required this.currentIndex,
     required this.onSelect,
+    this.showJm = true,
     this.showPixiv = true,
     super.key,
   });
 
   final int currentIndex;
   final ValueChanged<int> onSelect;
+  final bool showJm;
   final bool showPixiv;
 
   static const List<({String icon, String label})> items =
       <({String icon, String label})>[
-    (icon: AppIcons.home, label: '首页'),
+    (icon: AppIcons.home, label: 'JM Comic'),
     (icon: AppIcons.bookOpen, label: 'Pixiv'),
     (icon: AppIcons.user, label: '我的'),
   ];
@@ -57,7 +59,7 @@ class GlassNavBar extends StatelessWidget {
               child: Row(
                 children: <Widget>[
                   for (var index = 0; index < items.length; index++)
-                    if (showPixiv || index != 1)
+                    if ((showJm || index != 0) && (showPixiv || index != 1))
                       Expanded(
                         child: _NavItem(
                           icon: items[index].icon,
@@ -84,22 +86,26 @@ class LiquidGlassNavBar extends StatelessWidget {
   const LiquidGlassNavBar({
     required this.currentIndex,
     required this.onSelect,
+    this.showJm = true,
     this.showPixiv = true,
     super.key,
   });
 
   final int currentIndex;
   final ValueChanged<int> onSelect;
+  final bool showJm;
   final bool showPixiv;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppGlassTheme.of(context);
     final scheme = tokens.scheme;
+    final indices = [if (showJm) 0, if (showPixiv) 1, 2];
+    if (indices.length == 1) return const SizedBox.shrink();
     return GlassTabBar.bottom(
       tabs: <GlassTab>[
         for (final (index, item) in GlassNavBar.items.indexed)
-          if (showPixiv || index != 1)
+          if ((showJm || index != 0) && (showPixiv || index != 1))
             GlassTab(
               icon: SvgIcon(item.icon, size: 22),
               activeIcon: SvgIcon(item.icon, size: 22),
@@ -107,11 +113,10 @@ class LiquidGlassNavBar extends StatelessWidget {
               semanticLabel: item.label,
             ),
       ],
-      selectedIndex:
-          showPixiv || currentIndex == 0 ? currentIndex : currentIndex - 1,
+      selectedIndex: indices.indexOf(currentIndex).clamp(0, indices.length - 1),
       onTabSelected: (index) {
         HapticFeedback.selectionClick();
-        onSelect(!showPixiv && index == 1 ? 2 : index);
+        onSelect(indices[index]);
       },
       settings: tokens.dock(context),
       iconSize: 22,
@@ -172,7 +177,7 @@ class _NavItem extends StatelessWidget {
               duration: MediaQuery.disableAnimationsOf(context)
                   ? Duration.zero
                   : const Duration(milliseconds: 200),
-              curve: Curves.elasticOut,
+              curve: Curves.easeOutCubic,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: selected
@@ -190,13 +195,16 @@ class _NavItem extends StatelessWidget {
                   if (selected) ...<Widget>[
                     const SizedBox(width: 6),
                     Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.caption.copyWith(
-                          color: color,
-                          fontWeight: FontWeight.w600,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.caption.copyWith(
+                            color: color,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),

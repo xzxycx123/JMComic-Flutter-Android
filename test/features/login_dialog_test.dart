@@ -110,10 +110,9 @@ void main() {
 
       await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
-      expectDialog('已登录：tester');
+      expect(find.text('正在同步收藏…'), findsNothing);
       expect(session.attempts, 2);
-      await tester.tap(find.text('完成'));
-      await tester.pumpAndSettle();
+
       expect(find.text('我的'), findsOneWidget);
     });
   }

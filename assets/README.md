@@ -58,7 +58,8 @@
 
 | 文件名 | 来源（`img/`） | 用途 / 出现位置 |
 |---|---|---|
-| `app_icon.png` (384²) | `comic_viewer/app_icon.png` (1024²) | 首页、我的、关于页共用；同一原图派生 Android 桌面图标和启动图。 |
+| `app_icon.png` (384²) | `comic_viewer/app_icon.png` (1024²) | 我的、关于页共用；同一原图派生 Android 桌面图标和启动图。 |
+| `brand_logo.png` (128²) | `brand/brand.png` 左侧方形标志 | JM 首页和关于页的 JM 站点入口 |
 | `loading_cat.gif` (96×72) | `loading/loading_cat_96_alpha.gif` | 紧凑内联加载（阅读器 HUD 附近） |
 | `loading_cat_large.gif` (160×120) | `loading/loading_cat_160_alpha.gif` | 详情页 / 章节加载中的黑猫动图 |
 | `loading_cat_frame.png` | `loading/loading_cat_frame1_alpha.png` | 动图解码失败时的静态兜底 |

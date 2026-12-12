@@ -7,10 +7,11 @@ import '../../features/album/album_page.dart';
 import '../../features/auth/login_page.dart';
 import '../../features/collect/collect_page.dart';
 import '../../features/download/download_page.dart';
-import '../../features/download/history_page.dart';
 import '../../features/home/home_page.dart';
 import '../../features/mine/about_page.dart';
+import '../../features/mine/cache_page.dart';
 import '../../features/mine/daily_check_in_page.dart';
+import '../../features/mine/jm_settings_page.dart';
 import '../../features/mine/mine_page.dart';
 import '../../features/mine/read_history_page.dart';
 import '../../features/mine/settings_page.dart';
@@ -19,6 +20,7 @@ import '../../features/pixiv/pixiv_detail_page.dart';
 import '../../features/pixiv/pixiv_page.dart';
 import '../../features/pixiv/pixiv_providers.dart';
 import '../../features/pixiv/pixiv_reader_page.dart';
+import '../../features/pixiv/pixiv_settings_section.dart';
 import '../../features/reader/reader_mode.dart';
 import '../../features/reader/reader_page.dart';
 import '../../features/search/search_page.dart';
@@ -28,21 +30,39 @@ import 'app_exit_guard.dart';
 
 /// 全局路由表：三个常驻分支及覆盖底栏的详情、搜索和阅读页面。
 ///
-/// 下载与历史不再是 dock 的一档，改从「我的」的二级菜单进入（push 到顶层，返回即回我的）。
+/// 设置和缓存页覆盖底栏。直接打开链接时，返回「我的」。
 final Provider<GoRouter> goRouterProvider = Provider<GoRouter>((ref) {
   final rootNavigatorKey = GlobalKey<NavigatorState>();
   final pixivEnabled =
       settingsProvider.select((settings) => settings.pixivEnabled);
-  final refresh = ValueNotifier(ref.read(pixivEnabled));
-  ref.listen(pixivEnabled, (_, enabled) => refresh.value = enabled);
+  final platforms =
+      settingsProvider.select((s) => (jm: s.jmEnabled, pixiv: s.pixivEnabled));
+  final refresh = ValueNotifier(ref.read(platforms));
+  ref.listen(platforms, (_, enabled) => refresh.value = enabled);
   final router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/',
     refreshListenable: refresh,
     redirect: (_, state) {
       final path = state.uri.path;
-      if (!refresh.value && (path == '/pixiv' || path.startsWith('/pixiv/'))) {
-        return '/';
+      if (path == '/mine/settings' &&
+          state.uri.queryParameters['section'] == 'pixiv') {
+        return '/mine/settings/pixiv';
+      }
+      if (!refresh.value.jm &&
+          (path == '/' ||
+              path == '/search' ||
+              path == '/reader' ||
+              path.startsWith('/album/') ||
+              path == '/collect' ||
+              path == '/mine/check-in' ||
+              path == '/login' ||
+              path == '/download')) {
+        return refresh.value.pixiv ? '/pixiv' : '/mine';
+      }
+      if (!refresh.value.pixiv &&
+          (path == '/pixiv' || path.startsWith('/pixiv/'))) {
+        return refresh.value.jm ? '/' : '/mine';
       }
       if (path == '/pixiv' && state.uri.queryParameters.containsKey('q')) {
         return state.uri.replace(path: '/pixiv/search').toString();
@@ -63,7 +83,12 @@ final Provider<GoRouter> goRouterProvider = Provider<GoRouter>((ref) {
             routes: <RouteBase>[
               GoRoute(
                 path: '/',
-                builder: (context, state) => const HomePage(),
+                builder: (context, state) => Consumer(
+                  builder: (context, ref, _) =>
+                      ref.watch(settingsProvider.select((s) => s.jmEnabled))
+                          ? const HomePage()
+                          : const SizedBox.shrink(),
+                ),
               ),
             ],
           ),
@@ -88,10 +113,22 @@ final Provider<GoRouter> goRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'settings',
                     parentNavigatorKey: rootNavigatorKey,
-                    builder: (context, state) => SettingsPage(
-                      pixivFirst:
-                          state.uri.queryParameters['section'] == 'pixiv',
-                    ),
+                    builder: (context, state) => const SettingsPage(),
+                  ),
+                  GoRoute(
+                    path: 'settings/jm',
+                    parentNavigatorKey: rootNavigatorKey,
+                    builder: (context, state) => const JmSettingsPage(),
+                  ),
+                  GoRoute(
+                    path: 'settings/pixiv',
+                    parentNavigatorKey: rootNavigatorKey,
+                    builder: (context, state) => const PixivSettingsPage(),
+                  ),
+                  GoRoute(
+                    path: 'cache',
+                    parentNavigatorKey: rootNavigatorKey,
+                    builder: (context, state) => const CachePage(),
                   ),
                 ],
               ),
@@ -113,7 +150,7 @@ final Provider<GoRouter> goRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/history',
-        builder: (context, state) => const HistoryPage(),
+        redirect: (_, state) => '/mine/cache',
       ),
       GoRoute(
         path: '/read-history',

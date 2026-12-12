@@ -62,6 +62,7 @@ class AppSettings {
     this.saveImagePath = defaultSaveImageDir,
     this.autoUpdateCheck = true,
     this.skippedReleaseTag = '',
+    this.jmEnabled = true,
     this.pixivEnabled = true,
     this.pixivContent = PixivContentLevel.allAges,
     this.pixivApiSource = PixivApiSource.auto,
@@ -88,6 +89,7 @@ class AppSettings {
 
   /// 用户点过「跳过此版本」的 tag；下次同 tag 不再弹窗，新版本来照常提醒。
   final String skippedReleaseTag;
+  final bool jmEnabled;
   final bool pixivEnabled;
   final PixivContentLevel pixivContent;
   final PixivApiSource pixivApiSource;
@@ -104,6 +106,7 @@ class AppSettings {
     String? saveImagePath,
     bool? autoUpdateCheck,
     String? skippedReleaseTag,
+    bool? jmEnabled,
     bool? pixivEnabled,
     PixivContentLevel? pixivContent,
     PixivApiSource? pixivApiSource,
@@ -120,6 +123,7 @@ class AppSettings {
         saveImagePath: saveImagePath ?? this.saveImagePath,
         autoUpdateCheck: autoUpdateCheck ?? this.autoUpdateCheck,
         skippedReleaseTag: skippedReleaseTag ?? this.skippedReleaseTag,
+        jmEnabled: jmEnabled ?? this.jmEnabled,
         pixivEnabled: pixivEnabled ?? this.pixivEnabled,
         pixivContent: pixivContent ?? this.pixivContent,
         pixivApiSource: pixivApiSource ?? this.pixivApiSource,
@@ -141,6 +145,7 @@ class SettingsStore {
   static const String _keySaveImagePath = 'saveImagePath';
   static const String _keyAutoUpdateCheck = 'autoUpdateCheck';
   static const String _keySkippedReleaseTag = 'skippedReleaseTag';
+  static const _keyJm = 'jmEnabled';
   static const _keyPixiv = 'pixivSettings';
 
   final Box<dynamic> _box;
@@ -158,6 +163,7 @@ class SettingsStore {
         ),
         autoUpdateCheck: (_box.get(_keyAutoUpdateCheck) as bool?) ?? true,
         skippedReleaseTag: (_box.get(_keySkippedReleaseTag) as String?) ?? '',
+        jmEnabled: _box.get(_keyJm) as bool? ?? true,
         pixivEnabled:
             (_pixiv['enabled'] ?? _box.get('pixivEnabled')) as bool? ?? true,
         pixivContent: switch (_pixiv['viewerContent']) {
@@ -194,6 +200,7 @@ class SettingsStore {
         _keySaveImagePath: settings.saveImagePath,
         _keyAutoUpdateCheck: settings.autoUpdateCheck,
         _keySkippedReleaseTag: settings.skippedReleaseTag,
+        _keyJm: settings.jmEnabled,
         _keyPixiv: {
           'enabled': settings.pixivEnabled,
           'viewerContent': settings.pixivContent.name,
@@ -223,6 +230,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> setThemeMode(AppThemeMode mode) =>
       _commit(state.copyWith(themeMode: mode));
 
+  Future<void> setJmEnabled(bool value) =>
+      _commit(state.copyWith(jmEnabled: value));
   Future<void> setPixivEnabled(bool value) =>
       _commit(state.copyWith(pixivEnabled: value));
   Future<void> setPixivContent(PixivContentLevel value) =>

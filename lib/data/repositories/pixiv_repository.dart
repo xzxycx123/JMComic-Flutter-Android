@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 
 import '../../core/network/dio_factory.dart';
 import '../local/pixiv_image_cache.dart';
+import '../local/pixiv_list_cache.dart';
 import '../models/pixiv_artwork.dart';
 import '../sources/pixiv_api_client.dart';
 import '../sources/pixiv_hibi_client.dart';
@@ -20,6 +21,7 @@ class PixivRepository {
     this.metadataCooldown,
     this.recentArtworks,
     this.cache,
+    this.listCache,
     this.preferOfficial = false,
     this.content = PixivContentLevel.allAges,
   });
@@ -33,6 +35,7 @@ class PixivRepository {
   // Scoped to one source and one verified content setting by the provider.
   final Map<String, (DateTime, PixivArtwork)>? recentArtworks;
   final PixivImageCache? cache;
+  final PixivListCache? listCache;
   final bool preferOfficial;
   final PixivContentLevel content;
   bool get _viewerOnly => content != PixivContentLevel.allAges;
@@ -54,8 +57,8 @@ class PixivRepository {
   static final _official = Uri.https('www.pixiv.net', '');
 
   Future<T> _withMetadata<T>(
-    Future<T> Function() official,
-    Future<T> Function(PixivHibiClient) gateway,
+    Future<T> Function(CancelToken) official,
+    Future<T> Function(PixivHibiClient, CancelToken) gateway,
     CancelToken? token,
   ) async {
     final order = switch (_viewerOnly ? PixivApiSource.pictures : source) {
@@ -69,26 +72,64 @@ class PixivRepository {
     final ready = order
         .where((route) => !(metadataCooldown?[route]?.isAfter(now) ?? false))
         .toList();
-    PixivFailure lastError = PixivFailure.network;
-    for (final route in ready.isEmpty ? order.take(1) : ready) {
-      if (token?.cancelError case final error?) throw error;
+    if (token?.cancelError case final error?) throw error;
+    final routes = ready.isEmpty ? order : ready;
+    final requests = CancelToken();
+    final result = Completer<T>();
+    var next = 0;
+    var active = 0;
+    Timer? hedge;
+    unawaited(token?.whenCancel.then((error) {
+      if (!result.isCompleted) result.completeError(error);
+    }));
+
+    Future<void> attempt() async {
+      if (result.isCompleted || next == routes.length) return;
+      hedge?.cancel();
+      final route = routes[next++];
+      active++;
+      if (next < routes.length) {
+        // Web rankings require individual detail checks. Give the compact
+        // gateway responses more time before starting that fan-out.
+        hedge = Timer(
+          Duration(milliseconds: routes[next] == _official ? 1500 : 160),
+          attempt,
+        );
+      }
       try {
-        final result = await (route == _official
-            ? official()
-            : gateway(PixivHibiClient(_api, route)));
+        final value = await (route == _official
+            ? official(requests)
+            : gateway(PixivHibiClient(_api, route), requests));
+        if (result.isCompleted) return;
         metadataCooldown?.remove(route);
-        return result;
-      } on PixivFailure catch (error) {
-        if (error == PixivFailure.unavailable ||
+        result.complete(value);
+      } catch (error, stack) {
+        if (result.isCompleted) return;
+        if (error is! PixivFailure ||
+            error == PixivFailure.unavailable ||
             error == PixivFailure.unsupported) {
-          rethrow;
+          result.completeError(error, stack);
+          return;
         }
-        lastError = error;
         metadataCooldown?[route] =
             DateTime.now().add(const Duration(seconds: 45));
+        if (next < routes.length) {
+          unawaited(attempt());
+        } else if (active == 1) {
+          result.completeError(error, stack);
+        }
+      } finally {
+        active--;
       }
     }
-    throw lastError;
+
+    try {
+      unawaited(attempt());
+      return await result.future;
+    } finally {
+      hedge?.cancel();
+      requests.cancel();
+    }
   }
 
   Future<List<PixivProbeResult>> probeMetadata({CancelToken? cancelToken}) =>
@@ -128,12 +169,26 @@ class PixivRepository {
     CancelToken? cancelToken,
   }) async {
     if (!period.availableFor(content)) throw PixivFailure.unavailable;
+    if (cancelToken?.cancelError case final error?) throw error;
+    final snapshot = page == 1 ? listCache : null;
+    final saved = snapshot?.restore(period);
+    if (saved != null && saved['illusts'] is List) {
+      // Reapply the same visibility, rating and image checks as a live reply.
+      final restored = _appList(saved, page);
+      if (restored.items.isNotEmpty) return restored;
+    }
     return _withMetadata(
-      () => _rankWeb(period, page, cancelToken),
-      (client) async => _appList(
-        await _request(() => client.ranking(period, page, cancelToken)),
-        page,
-      ),
+      (token) => _rankWeb(period, page, token),
+      (client, token) async {
+        final response =
+            await _request(() => client.ranking(period, page, token));
+        final valid = snapshot == null ? null : <Map>[];
+        final result = _appList(response, page, accepted: valid);
+        if (snapshot != null && valid!.isNotEmpty && !token.isCancelled) {
+          unawaited(snapshot.save(period, valid, result.nextPage != null));
+        }
+        return result;
+      },
       cancelToken,
     );
   }
@@ -145,10 +200,10 @@ class PixivRepository {
   }) {
     if (!isArtworkId(id)) throw PixivFailure.unavailable;
     return _withMetadata(
-      () async {
+      (token) async {
         final body = _body(
           await _request(
-            () => _api.author(id, cancelToken: cancelToken),
+            () => _api.author(id, cancelToken: token),
           ),
         );
         if (body is! Map) throw PixivFailure.invalidResponse;
@@ -161,9 +216,9 @@ class PixivRepository {
           nextPage: null,
         );
       },
-      (client) async {
+      (client, token) async {
         final result = _appList(
-          await _request(() => client.author(id, page, cancelToken)),
+          await _request(() => client.author(id, page, token)),
           page,
         );
         return PixivSearchPage(
@@ -241,7 +296,7 @@ class PixivRepository {
     );
   }
 
-  PixivSearchPage _appList(Object? response, int page) {
+  PixivSearchPage _appList(Object? response, int page, {List<Map>? accepted}) {
     final rows = response is Map ? response['illusts'] : null;
     if (response is! Map || rows is! List) throw PixivFailure.invalidResponse;
     final items = <PixivSearchHit>[];
@@ -261,6 +316,7 @@ class PixivRepository {
           : null;
       final author = user['name'];
       if (thumbnail == null || author is! String) continue;
+      accepted?.add(row);
       // Viewer includes the full page manifest in many list responses. Avoid
       // another round trip to /illust, which can fail for a valid list item.
       final recent = recentArtworks;
@@ -307,16 +363,42 @@ class PixivRepository {
   Future<PixivSearchPage> search(
     String query,
     int page, {
+    PixivContentLevel? rating,
     CancelToken? cancelToken,
-  }) =>
-      _withMetadata(
-        () => _searchWeb(query, page, cancelToken),
-        (client) async => _appList(
-          await _request(() => client.search(query, page, cancelToken)),
-          page,
-        ),
-        cancelToken,
-      );
+  }) async {
+    if (rating != null && rating.index > content.index) {
+      throw PixivFailure.unavailable;
+    }
+    if (cancelToken?.cancelError case final error?) throw error;
+    final recent = page == 1 ? listCache : null;
+    final cached = recent?.search(query, rating);
+    if (cached != null) return cached;
+    // Tag hints improve recall on sparse pages. Only the validated rating
+    // returned by the API determines whether the item can be displayed.
+    final word = switch (rating) {
+      PixivContentLevel.r18 => '$query R-18',
+      PixivContentLevel.r18g => '$query R-18G',
+      PixivContentLevel.allAges => '$query -R-18 -R-18G',
+      null => query,
+    };
+    final result = await _withMetadata(
+      (token) => _searchWeb(query, page, token),
+      (client, token) async => _appList(
+        await _request(() => client.search(word, page, token)),
+        page,
+      ),
+      cancelToken,
+    );
+    final filtered = rating == null
+        ? result
+        : PixivSearchPage(
+            items: List.unmodifiable(
+                result.items.where((hit) => hit.rating == rating)),
+            nextPage: result.nextPage,
+          );
+    recent?.remember(query, rating, filtered);
+    return filtered;
+  }
 
   Future<PixivSearchPage> _searchWeb(
     String query,
@@ -392,8 +474,8 @@ class PixivRepository {
       return recent.$2;
     }
     return _withMetadata(
-      () => _loadWebArtwork(id, cancelToken),
-      (client) => _loadAppArtwork(client, id, cancelToken),
+      (token) => _loadWebArtwork(id, token),
+      (client, token) => _loadAppArtwork(client, id, token),
       cancelToken,
     );
   }

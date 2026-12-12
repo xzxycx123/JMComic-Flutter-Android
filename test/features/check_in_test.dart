@@ -514,7 +514,7 @@ void main() {
       for (var index = 0; index < 12; index++) {
         await tester.pump(const Duration(milliseconds: 60));
       }
-      expect(find.text('登录后可签到领 JCoin'), findsOneWidget);
+      expect(find.text('点击登录'), findsOneWidget);
 
       await tester.tap(find.text('每日签到').first);
       for (var index = 0; index < 12; index++) {
@@ -566,8 +566,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 60));
       }
 
-      // 头像那一栏的 JCoin 胶囊 + 入口摘要里的余额。
-      expect(find.text('JCoin'), findsWidgets);
+      // 仅在账号卡显示一次余额。
+      expect(find.text('JCoin'), findsOneWidget);
       expect(find.text('320'), findsOneWidget);
       expect(find.text('tester'), findsWidgets);
     });

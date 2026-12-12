@@ -49,10 +49,35 @@ void main() {
     expect(entries.last.progress.percent, 50);
   });
 
+  test('同编号双平台进度独立，按时间混排并按来源清空', () async {
+    final store = buildStore();
+    await store.write(
+      '42',
+      '42',
+      const ReaderProgress(page: 3, total: 4, updatedAt: 10),
+    );
+    await store.write(
+      '42',
+      ProgressStore.pixivChapter,
+      const ReaderProgress(page: 2, total: 5, updatedAt: 20),
+    );
+    expect(store.entries().map((e) => e.source), ['Pixiv', 'JM']);
+    await store.removeEntries(store.entries().where((e) => e.isPixiv));
+    expect(store.entries().single.progress.page, 3);
+  });
+
   test('删除单条与清空阅读历史', () async {
     final store = buildStore();
-    await store.write('1', '11', const ReaderProgress(page: 1, total: 2, updatedAt: 10));
-    await store.write('2', '22', const ReaderProgress(page: 2, total: 2, updatedAt: 20));
+    await store.write(
+      '1',
+      '11',
+      const ReaderProgress(page: 1, total: 2, updatedAt: 10),
+    );
+    await store.write(
+      '2',
+      '22',
+      const ReaderProgress(page: 2, total: 2, updatedAt: 20),
+    );
 
     await store.remove('1', '11');
     expect(store.historyCount, 1);
@@ -63,7 +88,8 @@ void main() {
   });
 
   test('非 progress 键不会污染阅读历史', () async {
-    await Hive.box<dynamic>(HiveBoxes.readerProgress).put('junk', <String, dynamic>{});
+    await Hive.box<dynamic>(HiveBoxes.readerProgress)
+        .put('junk', <String, dynamic>{});
     expect(buildStore().entries(), isEmpty);
   });
 

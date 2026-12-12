@@ -55,10 +55,15 @@ void main() {
         final channel = _Channel();
         await tester.pumpWidget(_host(channel, style, brightness));
         await tester.pumpAndSettle();
-        expect(find.text('Comic Viewer'), findsOneWidget);
+        expect(find.text(AppConfig.appName), findsOneWidget);
         expect(find.text('v1.2.0'), findsOneWidget);
         expect(find.text('© 2026 xzxycx'), findsOneWidget);
-        expect(find.byType(BrandMark), findsOneWidget);
+        expect(
+          tester
+              .widgetList<BrandMark>(find.byType(BrandMark))
+              .map((m) => m.asset),
+          [AppImages.appIcon, AppImages.brandLogo],
+        );
         expect(find.text('开源许可'), findsOneWidget);
         expect(find.text('第三方开源许可'), findsOneWidget);
         expect(
@@ -69,9 +74,17 @@ void main() {
         await tester.pump();
         await tester.tap(find.text('GitHub'));
         await tester.pump();
+        await tester.ensureVisible(find.text('JM'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('JM'));
+        await tester.pump();
+        await tester.tap(find.text('Pixiv'));
+        await tester.pump();
         expect(channel.urls, [
           'https://space.bilibili.com/1439379986',
           'https://github.com/xzxycx123/JMComic-Flutter-Android',
+          'https://18comic.vip/',
+          'https://www.pixiv.net/',
         ]);
         await tester.ensureVisible(find.text('开源许可'));
         await tester.pumpAndSettle();

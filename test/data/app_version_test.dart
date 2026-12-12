@@ -57,7 +57,8 @@ void main() {
 
     test('display 保留段数', () {
       expect(AppVersion.tryParse('v0.3.3.1')!.display, 'v0.3.3.1');
-      expect(AppVersion.tryParse('0.4.0')!.display, 'v0.4');
+      expect(AppVersion.tryParse('0.4.0')!.display, 'v0.4.0');
+      expect(AppVersion.tryParse('1')!.display, 'v1.0.0');
       expect(AppVersion.unknown.display, '未知版本');
     });
   });

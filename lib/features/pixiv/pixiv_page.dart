@@ -43,6 +43,7 @@ class _PixivPageState extends ConsumerState<PixivPage> {
   bool _invalidInput = false;
   PixivRankPeriod _period = PixivRankPeriod.daily;
   PixivArtworkType _type = PixivArtworkType.all;
+  PixivContentLevel? _rating;
   List<String> _popularTags = const [];
 
   @override
@@ -77,7 +78,7 @@ class _PixivPageState extends ConsumerState<PixivPage> {
     if (widget.authorId case final id?) {
       unawaited(controller.author(query, id));
     } else {
-      unawaited(controller.submit(query));
+      unawaited(controller.submit(query, rating: _rating));
     }
   }
 
@@ -112,10 +113,15 @@ class _PixivPageState extends ConsumerState<PixivPage> {
 
   void _loadRank(PixivRankPeriod period) {
     final level = ref.read(settingsProvider).pixivContent;
-    unawaited(ref.read(pixivSearchProvider.notifier).discover(period,
-        usePreview: TickerMode.of(context) &&
-            (_shortcuts(level).contains(period) ||
-                period == PixivRankPeriod.weeklyR18)));
+    unawaited(
+      ref.read(pixivSearchProvider.notifier).discover(
+            period,
+            usePreview: TickerMode.of(context) &&
+                (period == PixivRankPeriod.daily ||
+                    _shortcuts(level).contains(period) ||
+                    period == PixivRankPeriod.weeklyR18),
+          ),
+    );
   }
 
   void _submit(String text) {
@@ -156,88 +162,25 @@ class _PixivPageState extends ConsumerState<PixivPage> {
     }
   }
 
-  Widget _rankPicker(BuildContext context, PixivRankPeriod period) {
-    final level = ref.read(settingsProvider).pixivContent;
-    final options = PixivRankPeriod.values.where((p) => p.availableFor(level));
-    if (!context.isLiquidGlass) {
-      return AppButton.text(
-        style: TextButton.styleFrom(
-          minimumSize: const Size(0, 30),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          textStyle: AppTypography.caption,
-        ),
-        onPressed: () async {
-          final selected = await AppSheet.show<PixivRankPeriod>(
-            context: context,
-            useRootNavigator: true,
-            builder: (sheet) => ListView(
-              primary: false,
-              shrinkWrap: true,
-              children: [
-                for (final option in options)
-                  AppListTile(
-                    key: ValueKey(option),
-                    title: Text(option.label),
-                    onTap: () => Navigator.of(sheet).pop(option),
-                  ),
-              ],
-            ),
-          );
-          if (mounted && selected != null && selected != period) {
-            _discover(selected);
-          }
-        },
+  bool _showPeriods = false;
+
+  Widget _rankPicker(BuildContext context, PixivRankPeriod period) =>
+      AppButton.text(
+        key: const ValueKey('rankPicker'),
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        onPressed: () => setState(() => _showPeriods = !_showPeriods),
         child: _RankLabel(period.label),
       );
-    }
-    final theme = AppGlassTheme.of(context);
-    return GlassMenu(
-      triggerBuilder: (_, toggle) => GlassButton.custom(
-        label: period.label,
-        onTap: toggle,
-        height: 30,
-        shape: const LiquidRoundedSuperellipse(borderRadius: 15),
-        settings: theme.control(),
-        interactionScale: theme.reduceMotion ? 1 : .96,
-        stretch: theme.reduceMotion ? 0 : .16,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: _RankLabel(period.label),
-        ),
-      ),
-      menuAlignment: GlassMenuAlignment.topRight,
-      menuWidth: MediaQuery.textScalerOf(context).scale(152).clamp(152, 240),
-      menuBorderRadius: 24,
-      itemBorderRadius: 14,
-      menuPadding: const EdgeInsets.all(10),
-      menuSemanticLabel: '榜单周期',
-      quality: AppGlassTheme.overlayQuality,
-      settings: theme.overlay,
-      morphSpeed: theme.reduceMotion ? MorphSpeed.instant : MorphSpeed.normal,
-      enableContinuousSwipe: false,
-      items: [
-        for (final option in options)
-          GlassMenuItem(
-            key: ValueKey(option),
-            title: option.label,
-            semanticsSelected: option == period,
-            trailing: option == period
-                ? const SvgIcon(AppIcons.check, size: 18)
-                : null,
-            enablePressScale: !theme.reduceMotion,
-            onTap: () {
-              if (option != period) _discover(option);
-            },
-          ),
-      ],
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(pixivSearchProvider);
     final level = ref.watch(settingsProvider.select((s) => s.pixivContent));
+    if (widget.query == null) {
+      // Keep the home warm-up alive across navigation and search overlays.
+      ref.watch(pixivRankPreviewProvider(PixivRankPeriod.daily));
+    }
     if (widget.query == null && TickerMode.of(context)) {
       final current = state.period ?? _period;
       for (final rank in [
@@ -272,17 +215,19 @@ class _PixivPageState extends ConsumerState<PixivPage> {
     });
     ref.listen(
         settingsProvider.select(
-            (s) => (s.pixivApiSource, s.pixivMetadataBase, s.pixivContent)),
-        (previous, next) {
+          (s) => (s.pixivApiSource, s.pixivMetadataBase, s.pixivContent),
+        ), (previous, next) {
       if (previous?.$3 != next.$3) {
         _popularTags = const [];
+        _rating = null;
         ref.invalidate(pixivSearchProvider);
       }
       final current = ref.read(pixivSearchProvider);
       if (widget.query == null) {
         final period = current.period ?? _period;
         _discover(
-            period.availableFor(next.$3) ? period : PixivRankPeriod.daily);
+          period.availableFor(next.$3) ? period : PixivRankPeriod.daily,
+        );
       } else {
         _applyLinkedQuery();
       }
@@ -332,8 +277,7 @@ class _PixivPageState extends ConsumerState<PixivPage> {
                           tooltip: 'Pixiv 线路：${source.label}',
                           color: widget.query == null ? scheme.primary : null,
                           glassTransparent: true,
-                          onPressed: () =>
-                              context.push('/mine/settings?section=pixiv'),
+                          onPressed: () => context.push('/mine/settings/pixiv'),
                         ),
                       ],
                     ),
@@ -383,7 +327,11 @@ class _PixivPageState extends ConsumerState<PixivPage> {
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) => _buildResults(
-                      context, state, constraints.maxWidth, level),
+                    context,
+                    state,
+                    constraints.maxWidth,
+                    level,
+                  ),
                 ),
               ),
             ],
@@ -418,9 +366,14 @@ class _PixivPageState extends ConsumerState<PixivPage> {
     final period = widget.query == null ? state.period ?? _period : null;
     final showTags = period != null &&
         (_popularTags.isNotEmpty || level != PixivContentLevel.allAges);
-    final items = _type == PixivArtworkType.all
-        ? state.items
-        : state.items.where((item) => item.type == _type).toList();
+    final showRatings = period == null && level != PixivContentLevel.allAges;
+    final items = state.items
+        .where(
+          (item) =>
+              (_type == PixivArtworkType.all || item.type == _type) &&
+              (!showRatings || _rating == null || item.rating == _rating),
+        )
+        .toList();
     final featured = period != null && items.length > 4
         ? items.take(4).toList()
         : const <PixivSearchHit>[];
@@ -480,6 +433,76 @@ class _PixivPageState extends ConsumerState<PixivPage> {
                   ),
           ),
         ),
+        if (period != null)
+          SliverToBoxAdapter(
+            child: InlineOptions(
+              expanded: _showPeriods,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(gutter, 0, gutter, 8),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final option in PixivRankPeriod.values
+                        .where((p) => p.availableFor(level)))
+                      ChoiceChip(
+                        key: ValueKey(option),
+                        label: Text(option.label, style: AppTypography.caption),
+                        selected: option == period,
+                        onSelected: (_) {
+                          setState(() => _showPeriods = false);
+                          if (option != period) _discover(option);
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        if (showRatings)
+          SliverToBoxAdapter(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(gutter, 2, gutter, 10),
+              child: Row(
+                children: [
+                  for (final rating in [
+                    null,
+                    ...PixivContentLevel.values.take(level.index + 1),
+                  ])
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: AppChip(
+                        key: ValueKey<PixivContentLevel?>(rating),
+                        kind: AppChipKind.choice,
+                        label: Text(
+                          rating?.label ?? '全部分级',
+                          style: AppTypography.caption,
+                        ),
+                        selected: _rating == rating,
+                        cornerRadius: AppColors.radiusPill,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        onTap: () {
+                          if (_rating == rating) return;
+                          setState(() => _rating = rating);
+                          if (widget.authorId == null) {
+                            unawaited(
+                              ref
+                                  .read(pixivSearchProvider.notifier)
+                                  .submit(widget.query!, rating: rating),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         if (showTags)
           SliverToBoxAdapter(
             child: SizedBox(
@@ -495,12 +518,16 @@ class _PixivPageState extends ConsumerState<PixivPage> {
                       child: Center(
                         child: AppChip(
                           kind: AppChipKind.choice,
-                          label: Text(rank.rating.label,
-                              style: AppTypography.caption),
+                          label: Text(
+                            rank.rating.label,
+                            style: AppTypography.caption,
+                          ),
                           selected: period.rating == rank.rating,
                           cornerRadius: AppColors.radiusPill,
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 4),
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
                           onTap: () => _discover(rank),
                         ),
                       ),

@@ -18,6 +18,7 @@ class PixivImageCache {
   final _memory = <Uri, Uint8List>{};
   int _memoryBytes = 0;
   int _generation = 0;
+  int _writeSequence = 0;
   Future<void> _diskTail = Future<void>.value();
 
   Future<void> get pendingWrites => _diskTail;
@@ -59,6 +60,7 @@ class PixivImageCache {
     if (onDisk == null && bytes.length <= diskLimit) {
       // A decoded frame need not wait for fsync and a directory-wide LRU scan.
       // Writes, evictions and clear() are still ordered on the same queue.
+      final sequence = ++_writeSequence;
       unawaited(_disk<void>((dir) async {
         if (generation != _generation) return;
         await dir.create(recursive: true);
@@ -70,7 +72,8 @@ class PixivImageCache {
         } finally {
           if (await pending.exists()) await pending.delete();
         }
-        await _prune(dir);
+        // A burst of thumbnails needs just one directory scan.
+        if (sequence == _writeSequence) await _prune(dir);
       }));
     }
     return bytes;

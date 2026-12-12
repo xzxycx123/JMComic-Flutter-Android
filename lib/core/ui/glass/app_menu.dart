@@ -47,12 +47,14 @@ class AppMenu<T> extends StatelessWidget {
             PopupMenuItem<T>(
               value: item.value,
               child: item.icon == null
-                  ? Text(item.label)
+                  ? Text(item.label, style: AppTypography.caption)
                   : Row(
                       children: [
                         item.icon!,
                         const SizedBox(width: 10),
-                        Flexible(child: Text(item.label)),
+                        Flexible(
+                          child: Text(item.label, style: AppTypography.caption),
+                        ),
                       ],
                     ),
             ),
@@ -74,13 +76,14 @@ class AppMenu<T> extends StatelessWidget {
         settings: theme.overlay,
         // A task row remains scrollable; opening the menu requires a tap.
         enableContinuousSwipe: false,
+        morphSpeed: theme.reduceMotion ? MorphSpeed.instant : MorphSpeed.fast,
         items: [
           for (final item in items)
             GlassMenuItem(
               title: item.label,
               icon: item.icon,
               isDestructive: item.destructive,
-              titleStyle: AppTypography.body.copyWith(
+              titleStyle: AppTypography.caption.copyWith(
                 color: item.destructive
                     ? theme.scheme.error
                     : theme.scheme.onSurface,

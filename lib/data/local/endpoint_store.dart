@@ -90,6 +90,8 @@ class EndpointStore {
     return _rank(candidates, JmHostKind.api);
   }
 
+  bool get hasSavedImageHost => _readHosts(_keyImageHosts).isNotEmpty;
+
   List<String> get imageHosts {
     final candidates = _merge(<String?>[
       ..._readHosts(_keyImageHosts),

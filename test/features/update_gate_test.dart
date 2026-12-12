@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:jm_comic/features/update/update_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +21,8 @@ import 'package:mocktail/mocktail.dart';
 class _MockUpdateRepository extends Mock implements UpdateRepository {}
 
 class _MemorySettings extends SettingsNotifier {
-  _MemorySettings([AppSettings? initial]) : _value = initial ?? const AppSettings();
+  _MemorySettings([AppSettings? initial])
+      : _value = initial ?? const AppSettings();
 
   AppSettings _value;
 
@@ -69,9 +74,75 @@ void main() {
   });
 
   for (final style in AppInterfaceStyle.values) {
+    for (final background in [false, true]) {
+      testWidgets('$style 更新下载选择后台运行 $background', (tester) async {
+        final repo = _MockUpdateRepository();
+        final release = _release();
+        final task = Completer<String>();
+        late CancelToken token;
+        when(() => repo.resolveApk(release))
+            .thenAnswer((_) async => release.apk);
+        when(
+          () => repo.downloadApk(
+            release,
+            asset: release.apk,
+            cancelToken: any(named: 'cancelToken'),
+            onProgress: any(named: 'onProgress'),
+          ),
+        ).thenAnswer((call) {
+          token = call.namedArguments[#cancelToken] as CancelToken;
+          return task.future;
+        });
+        when(() => repo.installApk('update.apk')).thenAnswer((_) async => true);
+        final container = ProviderContainer(
+          overrides: [
+            updateRepositoryProvider.overrideWithValue(repo),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          _host(
+            style: style,
+            container: container,
+            child: Consumer(
+              builder: (context, ref, _) => TextButton(
+                onPressed: () => installRelease(
+                  context: context,
+                  ref: ref,
+                  release: release,
+                ),
+                child: const Text('开始'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('开始'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+        expect(find.text('取消'), findsOneWidget);
+        expect(find.text('后台下载'), findsOneWidget);
+        await tester.tap(find.text(background ? '后台下载' : '取消'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(token.isCancelled, !background);
+        expect(container.read(updateDownloadingProvider), background);
+        task.complete('update.apk');
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        if (background) {
+          verify(() => repo.installApk('update.apk')).called(1);
+        } else {
+          verifyNever(() => repo.installApk(any()));
+        }
+        expect(container.read(updateDownloadingProvider), isFalse);
+      });
+    }
     testWidgets('$style：启动即检查，有新版弹「检测到新版本」', (tester) async {
       final repo = _MockUpdateRepository();
-      when(() => repo.installedVersion).thenReturn(AppVersion.tryParse('0.4.3')!);
+      when(() => repo.installedVersion)
+          .thenReturn(AppVersion.tryParse('0.4.3')!);
       when(repo.resolveInstalledVersion)
           .thenAnswer((_) async => AppVersion.tryParse('0.4.3')!);
       when(() => repo.findNewerThan(any())).thenAnswer((_) async => _release());

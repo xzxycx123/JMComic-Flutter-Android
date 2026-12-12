@@ -8,10 +8,13 @@ import 'package:jm_comic/app.dart';
 import 'package:jm_comic/core/di/providers.dart';
 import 'package:jm_comic/core/router/app_router.dart';
 import 'package:jm_comic/core/theme/interface_style_scope.dart';
+import 'package:jm_comic/core/ui/glass/app_switch.dart';
 import 'package:jm_comic/data/local/download_store.dart';
 import 'package:jm_comic/data/local/settings_store.dart';
 import 'package:jm_comic/data/repositories/home_repository.dart';
+import 'package:jm_comic/features/mine/jm_settings_page.dart';
 import 'package:jm_comic/features/mine/mine_page.dart';
+import 'package:jm_comic/features/pixiv/pixiv_settings_section.dart';
 import 'package:jm_comic/features/mine/settings_page.dart';
 import 'package:jm_comic/features/shell/glass_nav_bar.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -52,11 +55,11 @@ void main() {
     expect(GlassNavBar.items.length, 3);
     expect(
       GlassNavBar.items.map((item) => item.label).toList(),
-      <String>['首页', 'Pixiv', '我的'],
+      <String>['JM Comic', 'Pixiv', '我的'],
     );
   });
 
-  testWidgets('Dock 三档切换 + 「我的」二级菜单进入下载与历史', (tester) async {
+  testWidgets('Dock 三档切换 + 「我的」二级菜单进入下载与缓存', (tester) async {
     final prefs = await testPreferences();
     await tester.pumpWidget(
       ProviderScope(
@@ -86,28 +89,43 @@ void main() {
     await tester
         .tapAt(Offset(barRect.left + barRect.width * 0.75, barRect.center.dy));
     await _pumpFrames(tester);
-    expect(find.text('未登录 · 本地模式'), findsOneWidget);
-    expect(find.text('下载与历史'), findsOneWidget);
-
-    // 二级菜单：历史记录（空态）
-    // 「我的」顶部新增「每日签到」入口后，下载 / 历史记录整体下移，会落进悬浮
-    // Dock 的遮挡区；用固定偏移滚动列表，避免点命中 Dock 的玻璃层。
+    expect(find.text('点击登录'), findsOneWidget);
+    expect(find.text('历史记录'), findsNothing);
+    expect(find.text('阅读历史'), findsOneWidget);
+    expect(find.text('翻页动画'), findsNothing);
+    expect(find.text('Pixiv 设置'), findsOneWidget);
+    await tester.tap(find.text('JM 设置'));
+    await _pumpFrames(tester);
+    expect(find.byType(JmSettingsPage), findsOneWidget);
+    expect(find.text('记住密码'), findsOneWidget);
+    expect(find.text('启用 Pixiv'), findsNothing);
+    await tester.tap(find.byTooltip('返回').hitTestable());
+    await _pumpFrames(tester);
     final mineList = find.descendant(
       of: find.byType(MinePage),
       matching: find.byType(Scrollable),
     );
-    void scrollMineTo(double offset) {
-      tester.state<ScrollableState>(mineList.first).position.jumpTo(offset);
-    }
-
     final settings = find.text('全部设置');
     await tester.scrollUntilVisible(settings, 170, scrollable: mineList.first);
     await Scrollable.ensureVisible(tester.element(settings), alignment: .4);
     await _pumpFrames(tester);
+    expect(find.text('关于应用'), findsOneWidget);
+    expect(find.text('关于 Comic Viewer'), findsNothing);
     await tester.tap(settings);
     await _pumpFrames(tester, frames: 12);
     expect(find.byType(SettingsPage), findsOneWidget);
     expect(find.byType(GlassNavBar), findsNothing);
+    expect(find.text('翻页动画'), findsOneWidget);
+    expect(find.text('启用 Pixiv'), findsNothing);
+    expect(find.text('记住密码'), findsNothing);
+    for (final name in ['JM 设置', 'Pixiv 设置']) {
+      await tester.tap(find.text(name));
+      await _pumpFrames(tester, frames: 12);
+      expect(find.text(name == 'JM 设置' ? '记住密码' : '启用 Pixiv'), findsOneWidget);
+      await tester.tap(find.byTooltip('返回').hitTestable());
+      await _pumpFrames(tester, frames: 12);
+      expect(find.byType(SettingsPage), findsOneWidget);
+    }
     final settingsList = find.descendant(
       of: find.byType(SettingsPage),
       matching: find.byType(Scrollable),
@@ -130,13 +148,13 @@ void main() {
     expect(find.byType(LicensePage), findsOneWidget);
     await tester.binding.handlePopRoute();
     await _pumpFrames(tester);
-    await tester.tap(find.text('关于 Comic Viewer'));
+    await tester.tap(find.text('关于应用'));
     await _pumpFrames(tester, frames: 12);
     expect(find.text('项目主页'), findsOneWidget);
     await tester.tap(find.byTooltip('返回').hitTestable());
     await _pumpFrames(tester, frames: 12);
     expect(find.byType(SettingsPage), findsOneWidget);
-    await tester.tap(find.byTooltip('返回'));
+    await tester.tap(find.byTooltip('返回').hitTestable());
     await _pumpFrames(tester, frames: 12);
     expect(find.byType(GlassNavBar), findsOneWidget);
 
@@ -144,32 +162,22 @@ void main() {
         ProviderScope.containerOf(tester.element(find.byType(JmComicApp)));
     container.read(goRouterProvider).go('/mine/settings?section=pixiv');
     await _pumpFrames(tester, frames: 12);
-    expect(
-      tester.widget<SettingsPage>(find.byType(SettingsPage)).pixivFirst,
-      isTrue,
-    );
+    expect(find.byType(PixivSettingsPage), findsOneWidget);
     expect(find.byType(GlassNavBar), findsNothing);
-    await tester.tap(find.byTooltip('返回'));
+    await tester.tap(find.byTooltip('返回').hitTestable());
     await _pumpFrames(tester, frames: 12);
-    scrollMineTo(0);
-    await _pumpFrames(tester, frames: 2);
-
-    expect(find.text('未登录 · 本地模式'), findsOneWidget);
-    scrollMineTo(120);
-    await _pumpFrames(tester, frames: 2);
-    await tester.tap(find.text('历史记录').first);
+    await tester.tap(find.text('缓存内容'));
     await _pumpFrames(tester, frames: 12);
-    expect(find.text('还没有下载记录'), findsOneWidget);
-
-    // 返回「我的」，再进下载
-    await tester.tap(find.byTooltip('返回'));
+    expect(find.text('暂无缓存内容'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回').hitTestable());
     await _pumpFrames(tester, frames: 12);
-    scrollMineTo(0);
-    await _pumpFrames(tester, frames: 2);
-    expect(find.text('未登录 · 本地模式'), findsOneWidget);
-    scrollMineTo(120);
-    await _pumpFrames(tester, frames: 2);
-    await tester.tap(find.text('下载').first);
+    container.read(goRouterProvider).go('/history');
+    await _pumpFrames(tester);
+    expect(find.text('暂无缓存内容'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回').hitTestable());
+    await _pumpFrames(tester, frames: 14);
+    expect(find.text('点击登录'), findsOneWidget);
+    await tester.tap(find.text('下载').hitTestable());
     await _pumpFrames(tester, frames: 12);
     expect(find.text('加入队列'), findsOneWidget);
 
@@ -181,8 +189,83 @@ void main() {
     await tester
         .tapAt(Offset(barRect.left + barRect.width * 0.25, barRect.center.dy));
     await _pumpFrames(tester, frames: 12);
-    expect(find.text('Comic Viewer'), findsWidgets);
+    expect(find.text('JMComic'), findsWidgets);
   });
+
+  for (final style in AppInterfaceStyle.values) {
+    testWidgets('窄屏深色大字号的设置导航与 Pixiv 重新启用 ${style.name}', (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 640)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final store = _MemorySettingsStore();
+      await store.write(
+        AppSettings(
+          themeMode: AppThemeMode.dark,
+          interfaceStyle: style,
+          pixivEnabled: false,
+        ),
+      );
+      final prefs = await testPreferences();
+      final api = FakeJmApi();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            settingsStoreProvider.overrideWithValue(store),
+            downloadHistoryProvider.overrideWithValue(MemoryDownloadHistory()),
+            jmApiProvider.overrideWithValue(api),
+            jmBootstrapProvider.overrideWith((_) async => api),
+            homeRepositoryProvider
+                .overrideWith((_) async => HomeRepository(api: api)),
+          ],
+          child: const JmComicApp(),
+        ),
+      );
+      final scope =
+          ProviderScope.containerOf(tester.element(find.byType(JmComicApp)));
+      final router = scope.read(goRouterProvider);
+      router.go('/mine');
+      await _pumpFrames(tester, frames: 14);
+      expect(find.text('Pixiv 设置'), findsOneWidget);
+      await tester.tap(find.text('Pixiv 设置'));
+      await _pumpFrames(tester, frames: 14);
+      expect(find.text('启用 Pixiv'), findsOneWidget);
+      expect(find.text('资料来源'), findsNothing);
+      await tester.tap(find.byType(AppSwitch).first);
+      await _pumpFrames(tester, frames: 14);
+      expect(store.read().pixivEnabled, isTrue);
+      expect(find.text('资料来源'), findsOneWidget);
+      router.go('/mine/settings/jm');
+      await _pumpFrames(tester, frames: 14);
+      await tester.tap(find.byType(AppSwitch).first);
+      await _pumpFrames(tester, frames: 14);
+      expect(store.read().jmEnabled, isFalse);
+      expect(find.text('账号管理'), findsNothing);
+      await scope.read(settingsProvider.notifier).setPixivEnabled(false);
+      router.go('/');
+      await _pumpFrames(tester, frames: 14);
+      expect(find.byType(MinePage), findsOneWidget);
+      expect(find.text('每日签到'), findsNothing);
+      await tester.tap(find.text('JM 设置'));
+      await _pumpFrames(tester, frames: 14);
+      await tester.tap(find.byType(AppSwitch).first);
+      await _pumpFrames(tester, frames: 14);
+      expect(store.read().jmEnabled, isTrue);
+      for (final route in [
+        '/mine/settings/jm',
+        '/mine/settings',
+        '/mine/cache',
+      ]) {
+        router.go(route);
+        await _pumpFrames(tester, frames: 14);
+        expect(find.byTooltip('返回').hitTestable(), findsOneWidget);
+      }
+    });
+  }
 
   testWidgets('下载页没有上一页时，两秒内返回两次才退出', (tester) async {
     final platformCalls = <MethodCall>[];
@@ -274,48 +357,25 @@ void main() {
     );
     await _pumpFrames(tester);
 
-    final mineScrollable = find.descendant(
-      of: find.byType(MinePage),
-      matching: find.byType(Scrollable),
-    );
-    final liquidOption = find.text(AppInterfaceStyle.liquidGlass.label);
-    final metalOption = find.text(AppInterfaceStyle.metal.label);
-    await tester.scrollUntilVisible(
-      liquidOption,
-      240,
-      scrollable: mineScrollable.first,
-    );
-    expect(metalOption, findsOneWidget);
-    await Scrollable.ensureVisible(tester.element(liquidOption), alignment: .4);
-    await tester.pump();
-    final priorScroll = tester.state<ScrollableState>(mineScrollable.first);
-    final priorOffset = priorScroll.position.pixels;
-    await tester.tap(liquidOption);
-    await _pumpFrames(tester, frames: 12);
+    Future<void> chooseStyle(AppInterfaceStyle style) async {
+      await tester.ensureVisible(find.text('全部设置'));
+      await _pumpFrames(tester);
+      await tester.tap(find.text('全部设置'));
+      await _pumpFrames(tester);
+      await tester.tap(find.text('界面材质'));
+      await _pumpFrames(tester);
+      await tester.tap(find.text(style.label).last);
+      await _pumpFrames(tester, frames: 12);
+      expect(find.byType(SettingsPage), findsOneWidget);
+      await tester.tap(find.byTooltip('返回').hitTestable());
+      await _pumpFrames(tester, frames: 12);
+    }
 
+    await chooseStyle(AppInterfaceStyle.liquidGlass);
     expect(find.byType(LiquidGlassNavBar), findsOneWidget);
     expect(find.byType(GlassTabBar), findsOneWidget);
     expect(find.byType(GlassNavBar), findsNothing);
-
-    final liquidScrollable = find.descendant(
-      of: find.byType(MinePage),
-      matching: find.byType(Scrollable),
-    );
-    expect(
-      tester.state<ScrollableState>(liquidScrollable.first),
-      same(priorScroll),
-    );
-    expect(priorScroll.position.pixels, closeTo(priorOffset, 1));
-    await tester.scrollUntilVisible(
-      metalOption,
-      240,
-      scrollable: liquidScrollable.first,
-    );
-    await Scrollable.ensureVisible(tester.element(metalOption), alignment: .4);
-    await tester.pump();
-    await tester.tap(metalOption);
-    await _pumpFrames(tester, frames: 12);
-
+    await chooseStyle(AppInterfaceStyle.metal);
     expect(find.byType(GlassNavBar), findsOneWidget);
     expect(find.byType(LiquidGlassNavBar), findsNothing);
   });

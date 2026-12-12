@@ -102,7 +102,7 @@ class _PdfViewerPageState extends ConsumerState<PdfViewerPage> {
     if (context.canPop()) {
       context.pop();
     } else {
-      context.go('/history');
+      context.go('/mine/cache');
     }
   }
 

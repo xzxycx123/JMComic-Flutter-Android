@@ -25,18 +25,15 @@ abstract final class JmConstants {
       'Mobile Safari/537.36';
 
   // ---------------------------------------------------------------- 线路
-  /// 内置 API 域名兜底表（顺序 = 2026-11-15 实测延迟升序；末位为历史线路）。
-  ///
-  /// 只是「没有 assets/data/jm_hosts.json 时」的最后兜底：
-  /// 正常冷启动会先读内置种子、再按 Health 排序，不再依赖这里的顺序。
+  /// 无历史测速记录时的初始顺序，后续由本机线路健康度排序。
   static const List<String> defaultApiHosts = <String>[
     'www.cdnutc.cc',
+    'www.cdnutc.me',
+    'www.cdnhjk.net',
     'www.cdngwc.net',
     'www.cdngwc.cc',
     'www.cdngwc.club',
     'www.cdnbtd.cc',
-    'www.cdnhjk.net',
-    'www.cdnutc.me',
   ];
 
   /// 内置图床兜底表（/setting.img_host 拿不到时使用）。

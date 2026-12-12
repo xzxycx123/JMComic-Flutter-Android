@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../core/config/app_config.dart';
+import '../../data/models/app_version.dart';
 import '../../core/di/providers.dart';
 import '../../core/icons/app_icons.dart';
 import '../../core/icons/app_images.dart';
@@ -15,7 +16,8 @@ import 'app_license.dart';
 
 final _versionProvider = FutureProvider<String>((ref) async {
   final version = await ref.watch(appPlatformChannelProvider).versionName();
-  return version ?? AppConfig.appVersion;
+  return AppVersion.tryParse(version ?? AppConfig.appVersion)?.display ??
+      AppConfig.appVersion;
 });
 
 class AboutPage extends ConsumerWidget {
@@ -43,7 +45,8 @@ class AboutPage extends ConsumerWidget {
             SafeArea(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final gap = (constraints.maxHeight * .055).clamp(20.0, 56.0);
+                  final gap =
+                      ((constraints.maxHeight - 560) * .15).clamp(16.0, 48.0);
                   return SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
                     child: Center(
@@ -70,6 +73,44 @@ class AboutPage extends ConsumerWidget {
                                   tint: violet,
                                   onTap: () =>
                                       _open(context, ref, AppConfig.projectUrl),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            _GlassGroup(
+                              children: [
+                                Row(
+                                  children: [
+                                    _SiteLink(
+                                      label: 'JM',
+                                      logo: const BrandMark.jm(
+                                        size: 24,
+                                        radius: 6,
+                                      ),
+                                      onTap: () =>
+                                          _open(context, ref, AppConfig.jmUrl),
+                                    ),
+                                    SizedBox(
+                                      height: 24,
+                                      child: VerticalDivider(
+                                        width: 1,
+                                        color: ink.withValues(alpha: .13),
+                                      ),
+                                    ),
+                                    _SiteLink(
+                                      label: 'Pixiv',
+                                      logo: const SvgIllustration(
+                                        AppIcons.pixiv,
+                                        width: 24,
+                                        height: 24,
+                                      ),
+                                      onTap: () => _open(
+                                        context,
+                                        ref,
+                                        AppConfig.pixivUrl,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -321,6 +362,50 @@ class _GlassGroup extends StatelessWidget {
                   ),
                 child,
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SiteLink extends StatelessWidget {
+  const _SiteLink({
+    required this.label,
+    required this.logo,
+    required this.onTap,
+  });
+
+  final String label;
+  final Widget logo;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = Theme.of(context).colorScheme.onSurface;
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              ExcludeSemantics(child: logo),
+              const SizedBox(width: 9),
+              Flexible(
+                child: Text(
+                  label,
+                  style: AppTypography.bodyStrong.copyWith(color: ink),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SvgIcon(
+                AppIcons.forward,
+                size: 14,
+                color: ink.withValues(alpha: .62),
+              ),
             ],
           ),
         ),

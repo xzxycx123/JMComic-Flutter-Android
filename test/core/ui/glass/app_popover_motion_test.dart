@@ -56,37 +56,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final menu = find.byType(GlassMenu);
       final settingsRow = find.byType(GlassListTile);
-      final anchor = tester.getRect(menu);
       final row = tester.getRect(settingsRow);
-      expect(anchor.left, row.left);
-      expect(anchor.right, row.right);
-      expect(anchor.top, row.top);
-      expect(
-        tester
-            .widget<GlassGroupedSection>(find.byType(GlassGroupedSection))
-            .surfaceStyle,
-        GlassSurfaceStyle.solid,
-      );
-      final menuWidget = tester.widget<GlassMenu>(menu);
-      expect(menuWidget.triggerBuilder, isNotNull);
-      expect(menuWidget.menuAlignment, GlassMenuAlignment.topRight);
-      expect(
-        menuWidget.morphSpeed,
-        reduceMotion ? MorphSpeed.instant : MorphSpeed.normal,
-      );
-      expect(find.byType(GlassPopover), findsNothing);
-
-      final selectedItem = find.widgetWithText(GlassMenuItem, '自动优选');
-      final option = find.widgetWithText(GlassMenuItem, '国际 - Pixiv 官网');
+      final option = find.text('国际 - Pixiv 官网');
       await tester.tap(find.text('Pixiv 资料线路'));
       await tester.pumpAndSettle();
       expect(tester.getRect(settingsRow), row);
-      expect(
-        tester.widget<GlassMenuItem>(selectedItem).semanticsSelected,
-        isTrue,
-      );
+      expect(tester.getRect(option).top, greaterThan(row.bottom));
+      expect(tester.widget<Text>(option).style?.fontSize, 12);
       expect(tester.getRect(option).left, greaterThanOrEqualTo(0));
       expect(tester.getRect(option).right, lessThanOrEqualTo(320));
       expect(tester.takeException(), isNull);
@@ -102,16 +79,13 @@ void main() {
       await tester.tap(option);
       await tester.pump();
       expect(selection, 2);
-      if (reduceMotion) {
-        await tester.pump(const Duration(milliseconds: 200));
-        expect(option, findsNothing);
-      }
+
       await tester.pumpAndSettle();
       expect(find.text('国际 - Pixiv 官网'), findsOneWidget);
     });
   }
 
-  testWidgets('Metal 从底部选单选择图床', (tester) async {
+  testWidgets('Metal 从行内选单选择图床', (tester) async {
     String? selection;
     await tester.pumpWidget(
       _host(
@@ -127,7 +101,7 @@ void main() {
     );
     await tester.tap(find.text('Pixiv 图床'));
     await tester.pumpAndSettle();
-    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
     expect(find.byType(GlassMenu), findsNothing);
     await tester.tap(find.text('测试镜像'));
     await tester.pumpAndSettle();

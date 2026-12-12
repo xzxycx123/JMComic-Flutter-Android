@@ -170,7 +170,7 @@ class _DownloadPageState extends ConsumerState<DownloadPage> {
     final confirmed = await AppDialog.show<bool>(
       context: context,
       title: '清空已完成',
-      message: '只清理记录，已导出的 PDF 不受影响。',
+      message: '这些记录也会从缓存内容中移除，已导出的 PDF 不受影响。',
       actions: const <AppDialogAction<bool>>[
         AppDialogAction<bool>(label: '取消', result: false),
         AppDialogAction<bool>(

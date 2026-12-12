@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/di/providers.dart';
 import '../../core/icons/app_icons.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/ui/glass/app_glass.dart';
 import '../../data/local/settings_store.dart';
@@ -13,6 +14,24 @@ import '../../data/sources/app_platform_channel.dart';
 import '../../data/sources/pixiv_hibi_client.dart';
 import '../../data/sources/pixiv_image_mirror.dart';
 import '../home/widgets/section_header.dart';
+
+import '../mine/settings_widgets.dart';
+
+class PixivSettingsPage extends StatelessWidget {
+  const PixivSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => Theme(
+        data: AppTheme.pixiv(
+          Theme.of(context).brightness,
+          context.interfaceStyle,
+        ),
+        child: const SettingsFrame(
+          title: 'Pixiv 设置',
+          children: [PixivSettingsSection()],
+        ),
+      );
+}
 
 class PixivSettingsSection extends ConsumerStatefulWidget {
   const PixivSettingsSection({super.key});
@@ -45,7 +64,9 @@ class _PixivSettingsSectionState extends ConsumerState<PixivSettingsSection> {
           .openPixivViewerSettings(dark: dark);
       if (!mounted ||
           level == null ||
-          level == ref.read(settingsProvider).pixivContent) return;
+          level == ref.read(settingsProvider).pixivContent) {
+        return;
+      }
       await ref.read(settingsProvider.notifier).setPixivContent(level);
       if (mounted) AppToast.show(context, '内容分级已更新为${level.enabledLabel}');
       return;
@@ -136,6 +157,7 @@ class _PixivSettingsSectionState extends ConsumerState<PixivSettingsSection> {
 
   Future<void> _clearCache() async {
     try {
+      await ref.read(pixivRepositoryProvider).listCache?.clear();
       await ref.read(pixivImageCacheProvider).clear();
       if (mounted) {
         AppToast.show(
@@ -164,90 +186,117 @@ class _PixivSettingsSectionState extends ConsumerState<PixivSettingsSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionHeader(title: 'Pixiv'),
-        AppSettingsGroup(children: [
-          AppSettingsTile(
-            icon: AppIcons.bookOpen,
-            title: '启用 Pixiv',
-            trailing: AppSwitch.adaptive(
-              value: settings.pixivEnabled,
-              onChanged: notifier.setPixivEnabled,
-            ),
-          ),
-          if (settings.pixivEnabled) ...[
+        const SectionHeader(title: '基础设置'),
+        AppSettingsGroup(
+          children: [
             AppSettingsTile(
-              icon: AppIcons.settings,
-              title: 'R18 / R18G',
-              value: 'Pixiv Viewer · ${settings.pixivContent.enabledLabel}',
-              onTap: _openContentSettings,
+              icon: AppIcons.bookOpen,
+              title: '启用 Pixiv',
+              trailing: AppSwitch.adaptive(
+                value: settings.pixivEnabled,
+                onChanged: notifier.setPixivEnabled,
+              ),
             ),
-            if (settings.pixivContent != PixivContentLevel.allAges) ...[
-              AppSettingsTile(
-                icon: AppIcons.eyeOff,
-                title: '仅显示全年龄作品',
-                value: '当前使用 Viewer 资料和镜像图床',
-                valueMaxLines: 2,
-                onTap: () =>
-                    notifier.setPixivContent(PixivContentLevel.allAges),
-              ),
-            ] else ...[
-              AppPopover<PixivApiSource>(
-                icon: AppIcons.settings,
-                title: 'Pixiv 资料线路',
-                value: settings.pixivApiSource,
-                options: {
-                  for (final source in PixivApiSource.values)
-                    source: source.label,
-                },
-                onSelected: notifier.setPixivApiSource,
-              ),
-              AppSettingsTile(
-                icon: AppIcons.forward,
-                title: '自定义资料接口',
-                value: settings.pixivMetadataBase.isEmpty
-                    ? '使用内置国内线路'
-                    : settings.pixivMetadataBase,
-                onTap: () => _editBase(settings.pixivMetadataBase),
-              ),
-              AppSettingsTile(
-                icon: AppIcons.refresh,
-                title: '资料站点状态',
-                busy: _scanningMetadata,
-                onTap: () => _probe(images: false),
-              ),
-              for (final result in _metadata) _status(result),
-              AppPopover<String>(
-                icon: AppIcons.photo,
-                title: 'Pixiv 图床',
-                value: hosts.containsKey(settings.pixivMirrorHost)
-                    ? settings.pixivMirrorHost
-                    : '',
-                options: hosts,
-                onSelected: notifier.setPixivMirrorHost,
-              ),
-              AppSettingsTile(
-                icon: AppIcons.search,
-                title: '图床镜像测速',
-                busy: _scanningImages,
-                onTap: () => _probe(images: true),
-              ),
-              for (final result in _images)
-                _status(
-                  result,
-                  onTap: result.failure == null && result.host != null
-                      ? () => notifier.setPixivMirrorHost(result.host!)
-                      : null,
-                  selected: result.host == settings.pixivMirrorHost,
-                ),
-            ],
           ],
-          AppSettingsTile(
-            icon: AppIcons.trash,
-            title: '清理 Pixiv 图片缓存',
-            value: '磁盘上限 128 MiB',
-            onTap: _clearCache,
+        ),
+        if (settings.pixivEnabled) ...[
+          const SizedBox(height: 8),
+          const SectionHeader(title: '内容偏好'),
+          AppSettingsGroup(
+            children: [
+              AppSettingsTile(
+                icon: AppIcons.settings,
+                title: 'R18 / R18G',
+                value: settings.pixivContent.enabledLabel,
+                onTap: _openContentSettings,
+              ),
+              if (settings.pixivContent != PixivContentLevel.allAges) ...[
+                AppSettingsTile(
+                  icon: AppIcons.eyeOff,
+                  title: '仅显示全年龄作品',
+                  value: '当前使用 Viewer 资料和镜像图床',
+                  valueMaxLines: 2,
+                  onTap: () =>
+                      notifier.setPixivContent(PixivContentLevel.allAges),
+                ),
+              ],
+            ],
           ),
-        ]),
+          if (settings.pixivContent == PixivContentLevel.allAges) ...[
+            const SizedBox(height: 8),
+            const SectionHeader(title: '资料来源'),
+            AppSettingsGroup(
+              children: [
+                AppPopover<PixivApiSource>(
+                  icon: AppIcons.settings,
+                  title: 'Pixiv 资料线路',
+                  value: settings.pixivApiSource,
+                  options: {
+                    for (final source in PixivApiSource.values)
+                      source: source.label,
+                  },
+                  onSelected: notifier.setPixivApiSource,
+                ),
+                AppSettingsTile(
+                  icon: AppIcons.forward,
+                  title: '自定义资料接口',
+                  value: settings.pixivMetadataBase.isEmpty
+                      ? '使用内置国内线路'
+                      : settings.pixivMetadataBase,
+                  onTap: () => _editBase(settings.pixivMetadataBase),
+                ),
+                AppSettingsTile(
+                  icon: AppIcons.refresh,
+                  title: '资料站点状态',
+                  busy: _scanningMetadata,
+                  onTap: () => _probe(images: false),
+                ),
+                for (final result in _metadata) _status(result),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const SectionHeader(title: '图片线路'),
+            AppSettingsGroup(
+              children: [
+                AppPopover<String>(
+                  icon: AppIcons.photo,
+                  title: 'Pixiv 图床',
+                  value: hosts.containsKey(settings.pixivMirrorHost)
+                      ? settings.pixivMirrorHost
+                      : '',
+                  options: hosts,
+                  onSelected: notifier.setPixivMirrorHost,
+                ),
+                AppSettingsTile(
+                  icon: AppIcons.search,
+                  title: '图床镜像测速',
+                  busy: _scanningImages,
+                  onTap: () => _probe(images: true),
+                ),
+                for (final result in _images)
+                  _status(
+                    result,
+                    onTap: result.failure == null && result.host != null
+                        ? () => notifier.setPixivMirrorHost(result.host!)
+                        : null,
+                    selected: result.host == settings.pixivMirrorHost,
+                  ),
+              ],
+            ),
+          ],
+        ],
+        const SizedBox(height: 8),
+        const SectionHeader(title: '缓存管理'),
+        AppSettingsGroup(
+          children: [
+            AppSettingsTile(
+              icon: AppIcons.trash,
+              title: '清理 Pixiv 图片缓存',
+              value: '磁盘上限 128 MiB',
+              onTap: _clearCache,
+            ),
+          ],
+        ),
       ],
     );
   }

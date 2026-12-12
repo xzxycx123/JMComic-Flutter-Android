@@ -8,7 +8,7 @@
     android/.../mipmap-*/ic_launcher.png         桌面图标（48/72/96/144/192）
     android/.../drawable-nodpi/splash_logo.png   启动屏居中图（256，避免直接引用 mipmap）
 
-品牌图标统一从 img/comic_viewer/app_icon.png 派生。
+应用图标取自 img/comic_viewer/app_icon.png，JM 首页单独沿用站点标志。
 """
 from __future__ import annotations
 
@@ -61,10 +61,33 @@ def copy_file(src: Path, dst: Path) -> None:
     print(f"copy {dst.relative_to(ROOT)}  <- {src.relative_to(ROOT)}")
 
 
+def save_brand_mark(src: Path, dst: Path, *, square: int = 128, mark_width: int = 300) -> None:
+    """从横版合成图里切出左侧方形 mark（首页 AppBar 图标用）。
+
+    `img/brand/brand.png` 是 1000x400 的「mark + 禁漫天堂/18comic 文字」合成图，
+    直接缩到 28dp 会把文字压成噪点；这里按 alpha 通道取左侧 mark 的紧边界，
+    再居中补成正方形后缩放。
+    """
+    with Image.open(src) as image:
+        frame = image.convert("RGBA")
+    box = frame.crop((0, 0, mark_width, frame.height)).getbbox()
+    if box is None:
+        raise ValueError(f"{src} 左侧没有可用的 mark 像素")
+    mark = frame.crop(box)
+    side = max(mark.size)
+    canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    canvas.paste(mark, ((side - mark.width) // 2, (side - mark.height) // 2))
+    canvas = canvas.resize((square, square), Image.LANCZOS)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(dst, "PNG", optimize=True)
+    print(f"mark {dst.relative_to(ROOT)}  {square}x{square}  <- {src.relative_to(ROOT)} box={box}")
+
+
 def build_flutter_assets() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
 
     save_image(APP_ICON, OUT / "app_icon.png", square=384)
+    save_brand_mark(IMG / "brand" / "brand.png", OUT / "brand_logo.png")
 
     # 加载动画（透明底）：96 小号 + 160 大号 + 静态首帧
     copy_file(IMG / "loading" / "loading_cat_96_alpha.gif", OUT / "loading_cat.gif")
